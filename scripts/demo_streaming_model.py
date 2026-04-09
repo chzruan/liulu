@@ -1,0 +1,112 @@
+"""Demonstrate the liulu streaming model using tabulated test data.
+
+Reads real-space xi(r) and pairwise velocity moments from data/,
+computes redshift-space multipoles xi_0, xi_2, xi_4 via both Gaussian
+and skew-t streaming models, and plots them against the reference
+measurement.
+"""
+
+import numpy as np
+import matplotlib.pyplot as plt
+from astropy.cosmology import Planck15
+
+from liulu import StreamingModel
+from liulu.physics.real_space import TabulatedXi
+from liulu.physics.pairwise_velocity import TabulatedMoments
+from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF
+
+# ── paths ────────────────────────────────────────────────────────────
+DATA = "data"
+xi_file = f"{DATA}/xi-R-cc_LOWZ-13.5-13.7_cos0_z0.25.dat"
+mom_file = f"{DATA}/velmom_LOWZ-13.5-13.7_cc_cos0_z0.25.csv"
+xis_file = f"{DATA}/xi-S024-cc_LOWZ-13.5-13.7_cos0_z0.25.dat"
+
+# ── cosmology ────────────────────────────────────────────────────────
+z = 0.25
+a = 1.0 / (1.0 + z)
+aH = a * Planck15.H(z).value / Planck15.h  # km/s / (Mpc/h)
+print(f"Planck15 at z={z}: aH = {aH:.2f} km/s/(Mpc/h)")
+
+# ── load real-space xi(r) ────────────────────────────────────────────
+xi_data = np.loadtxt(xi_file, skiprows=1)
+r_xi, xi_r = xi_data[:, 0], xi_data[:, 1]
+xi_real = TabulatedXi(r_xi, xi_r)
+
+# ── load pairwise velocity moments ──────────────────────────────────
+#  columns: r, m10, c20, c02, c12, c30, c40, c04, c22
+mom = np.loadtxt(mom_file, skiprows=1, delimiter=None)
+r_mom = mom[:, 0]
+m10 = mom[:, 1]
+c20 = mom[:, 2]
+c02 = mom[:, 3]
+c12 = mom[:, 4]
+c30 = mom[:, 5]
+c40 = mom[:, 6]
+c04 = mom[:, 7]
+c22 = mom[:, 8]
+
+# Convert raw central moments to the format TabulatedMoments expects
+sigma_r = np.sqrt(c20)
+sigma_t = np.sqrt(c02)
+gamma_r = c30 / c20**1.5            # standardised skewness
+kappa_r = c40 / c20**2 - 3.0        # excess kurtosis (radial)
+kappa_t = c04 / c02**2 - 3.0        # excess kurtosis (tangential)
+
+moments = TabulatedMoments(
+    r_table=r_mom,
+    v_r=m10,
+    sigma_r=sigma_r,
+    sigma_t=sigma_t,
+    gamma_r=gamma_r,
+    kappa_r=kappa_r,
+    kappa_t=kappa_t,
+    c_12_table=c12,
+    c_22_table=c22,
+)
+
+# ── load reference xiS multipoles ────────────────────────────────────
+xis_data = np.loadtxt(xis_file, skiprows=1)
+s_ref = xis_data[:, 0]
+xi0_ref, xi2_ref, xi4_ref = xis_data[:, 1], xis_data[:, 2], xis_data[:, 3]
+xi0_err, xi2_err, xi4_err = xis_data[:, 4], xis_data[:, 5], xis_data[:, 6]
+
+# ── Gaussian streaming model ────────────────────────────────────────
+print("Computing Gaussian streaming model ...")
+gauss_model = StreamingModel(xi_real, GaussianPDF(moments), aH=aH)
+gauss = gauss_model.multipoles(s_ref, ell_max=4)
+print("  Done.")
+
+# ── Skew-t streaming model (coarser grid for speed) ─────────────────
+print("Computing skew-t streaming model (this may take a few minutes) ...")
+skewt_model = StreamingModel(
+    xi_real, SkewTPDF(moments), aH=aH,
+    n_y=200, n_mu=40,
+)
+skewt = skewt_model.multipoles(s_ref, ell_max=4)
+print("  Done.")
+
+# ── plot ─────────────────────────────────────────────────────────────
+fig, axes = plt.subplots(1, 3, figsize=(15, 5), sharex=True)
+
+for ax, ell in zip(axes, [0, 2, 4]):
+    ref = [xi0_ref, xi2_ref, xi4_ref][[0, 2, 4].index(ell)]
+    err = [xi0_err, xi2_err, xi4_err][[0, 2, 4].index(ell)]
+
+    ax.errorbar(s_ref, s_ref**2 * ref, yerr=s_ref**2 * err,
+                fmt="o", ms=4, capsize=2, label="Data", color="C0",
+                zorder=3)
+    ax.plot(s_ref, s_ref**2 * gauss[ell], "-", lw=2,
+            label="Gaussian", color="C1")
+    ax.plot(s_ref, s_ref**2 * skewt[ell], "--", lw=2,
+            label="Skew-t", color="C3")
+    ax.set_xscale("log")
+    ax.set_xlabel(r"$s$ [Mpc/$h$]")
+    ax.set_ylabel(r"$s^2 \xi_{%d}(s)$ [(Mpc/$h$)$^2$]" % ell)
+    ax.legend()
+    ax.set_title(r"$\ell = %d$" % ell)
+
+fig.suptitle(r"Streaming model vs. data (Planck15, $z=0.25$)", fontsize=14)
+fig.tight_layout()
+fig.savefig("plots/demo_streaming_model.pdf", bbox_inches="tight")
+print("Saved plots/demo_streaming_model.pdf")
+plt.show()
