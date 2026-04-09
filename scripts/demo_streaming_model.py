@@ -76,12 +76,9 @@ gauss_model = StreamingModel(xi_real, GaussianPDF(moments), aH=aH)
 gauss = gauss_model.multipoles(s_ref, ell_max=4)
 print("  Done.")
 
-# ── Skew-t streaming model (coarser grid for speed) ─────────────────
-print("Computing skew-t streaming model (this may take a few minutes) ...")
-skewt_model = StreamingModel(
-    xi_real, SkewTPDF(moments), aH=aH,
-    n_y=200, n_mu=40,
-)
+# ── Skew-t streaming model ───────────────────────────────────────────
+print("Computing skew-t streaming model ...")
+skewt_model = StreamingModel(xi_real, SkewTPDF(moments), aH=aH)
 skewt = skewt_model.multipoles(s_ref, ell_max=4)
 print("  Done.")
 
