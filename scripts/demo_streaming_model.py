@@ -1,9 +1,10 @@
 """Demonstrate the liulu streaming model using tabulated test data.
 
 Reads real-space xi(r) and pairwise velocity moments from data/,
-computes redshift-space multipoles xi_0, xi_2, xi_4 via both Gaussian
-and skew-t streaming models, and plots them against the reference
-measurement.
+computes redshift-space multipoles xi_0, xi_2, xi_4 via the Gaussian, skew-t
+and NIG/generalised-hyperbolic streaming models (NIG is the recommended
+default -- it best reproduces the simulated quadrupole), and plots them against
+the reference measurement.
 """
 
 import numpy as np
@@ -13,7 +14,7 @@ from astropy.cosmology import Planck15
 from liulu import StreamingModel
 from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
-from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF
+from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF, NIGPDF
 
 # ── paths ────────────────────────────────────────────────────────────
 DATA = "data"
@@ -121,6 +122,12 @@ skewt_model = StreamingModel(xi_real, SkewTPDF(moments), aH=aH, y_max=Y_MAX)
 skewt = skewt_model.multipoles(s_ref, ell_max=4)
 print("  Done.")
 
+# ── NIG / generalised-hyperbolic streaming model (recommended default) ─
+print("Computing NIG (generalised-hyperbolic) streaming model ...")
+nig_model = StreamingModel(xi_real, NIGPDF(moments), aH=aH, y_max=Y_MAX)
+nig = nig_model.multipoles(s_ref, ell_max=4)
+print("  Done.")
+
 # ── plot ─────────────────────────────────────────────────────────────
 fig, axes = plt.subplots(1, 3, figsize=(15, 5), sharex=True)
 
@@ -131,10 +138,12 @@ for ax, ell in zip(axes, [0, 2, 4]):
     ax.errorbar(s_ref, s_ref**2 * ref, yerr=s_ref**2 * err,
                 fmt="o", ms=4, capsize=2, label="Data", color="C0",
                 zorder=3)
-    ax.plot(s_ref, s_ref**2 * gauss[ell], "-", lw=2,
+    ax.plot(s_ref, s_ref**2 * gauss[ell], ":", lw=1.5,
             label="Gaussian", color="C1")
-    ax.plot(s_ref, s_ref**2 * skewt[ell], "--", lw=2,
+    ax.plot(s_ref, s_ref**2 * skewt[ell], "--", lw=1.5,
             label="Skew-t", color="C3")
+    ax.plot(s_ref, s_ref**2 * nig[ell], "-", lw=2,
+            label="NIG/GH (default)", color="C2")
     ax.set_xscale("log")
     ax.set_xlabel(r"$s$ [Mpc/$h$]")
     ax.set_ylabel(r"$s^2 \xi_{%d}(s)$ [(Mpc/$h$)$^2$]" % ell)

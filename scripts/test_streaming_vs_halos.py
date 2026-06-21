@@ -280,7 +280,9 @@ if __name__ == "__main__":
                     help="box range 'lo-hi' or list 'a,b,c' (overrides --n_boxes)")
     ap.add_argument("--measure_only", action="store_true",
                     help="only fill per-box caches (for parallel sharding); no aggregation")
+    ap.add_argument("--gravity", default="LCDM", help="LCDM or fRn1")
     ap.add_argument("--logM_min", type=float, default=13.0)
     ap.add_argument("--outdir", default="data/measurements/halos_LCDM_imodel0")
     a = ap.parse_args()
+    GRAVITY = a.gravity   # rebind module global used by load_halos/main
     main(parse_boxes(a.boxes, a.n_boxes), a.logM_min, a.outdir, measure_only=a.measure_only)
