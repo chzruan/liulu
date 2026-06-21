@@ -632,7 +632,10 @@ implemented as \texttt{TabulatedGHPDF} with the calibrated
 \begin{table}[h]
 \centering
 \caption{Scale-dependent $\lambda(r)$ GHD vs.\ fixed-$\lambda$ NIG (and
-skew-$t$, Gaussian) for the $\xi_2$ fit, $\log_{10}M\ge13$, 100 boxes.}
+skew-$t$, Gaussian) for the $\xi_2$ fit, $\log_{10}M\ge13$, 100 boxes. (Values
+here use the log-linear $\xi(r)$; with the log-log default the $\chi^2/\mathrm{
+ndof}$ become $\sim71$ for NIG and $35$ for $\lambda(r)$, and a single best
+constant $\lambda\simeq0.5$ reaches $21$ -- see Fig.~\ref{fig:lambdaimp}.)}
 \label{tab:lambdar}
 \begin{tabular}{lccc}
 \toprule
@@ -646,13 +649,39 @@ NIG ($\lambda=-1/2$) & $22\%$ & $77$  & $9.0\%$ \\
 \end{tabular}
 \end{table}
 
-The scale-dependent $\lambda(r)$ GHD roughly halves NIG's remaining $\xi_2$
-$\chi^2/\mathrm{ndof}$ ($77\to41$) and reduces the dip fracRMS to $6.4\%$,
-chasing the residual $>$\,four-moment floor. The marginal gain over NIG is
-modest -- NIG (moment matching) already does the heavy lifting from the
-skew-$t$ -- but it is real and free at evaluation time once tabulated.
-Calibration lives in \texttt{scripts/calibrate\_gh\_lambda.py}; the fitted
-$\lambda(r)$ table is a (sample-specific) data product.
+The scale-dependent $\lambda(r)$ GHD reduces NIG's remaining $\xi_2$
+$\chi^2/\mathrm{ndof}$ (with the log-log $\xi(r)$ default, $71\to35$),
+chasing the residual $>$\,four-moment floor; NIG (moment matching) already does
+the heavy lifting from the skew-$t$. Calibration lives in
+\texttt{scripts/calibrate\_gh\_lambda.py}; the fitted $\lambda(r)$ table is a
+(sample-specific) data product.
+
+\paragraph{Is the scale-dependence worth it?} \emph{Not, as calibrated.}
+Comparing against the best \emph{single} constant $\lambda$
+(Fig.~\ref{fig:lambdaimp}) shows that a constant $\lambda\simeq0.5$ reaches
+$\chi^2/\mathrm{ndof}=21$ -- \emph{better} than the per-cell scale-dependent
+$\lambda(r)$ ($35$), and both far below NIG's $\lambda=-1/2$ ($71$). So the gain
+over NIG comes from choosing $\lambda\neq-1/2$, not from its scale-dependence.
+The reason: the per-cell calibration minimises the KL divergence of the
+\emph{PDF shape} at each separation, which is not the same objective as the
+integrated $\xi_2$ (and the per-cell fit is noisier than a single global value).
+A scale-dependent $\lambda$ that genuinely beats the best constant would need to
+be calibrated against the observable itself (or strongly smoothed). The
+practical recommendation is therefore: NIG (analytic) as the default, and a
+single tuned $\lambda\simeq0.5$ GHD as the cheap accuracy upgrade.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{figs/lambda_improvement.pdf}
+\caption{Scale-dependent vs.\ constant GH shape (LCDM, $\log_{10}M\ge13$, 100
+boxes). Left: the calibrated $\lambda$ drifts with separation, away from both
+NIG ($-1/2$) and the best constant ($0.5$). Right: the $\xi_2$ residual -- the
+best constant $\lambda=0.5$ (dashed) is as good or better than the per-cell
+$\lambda(r)$ (solid), both well inside the $\pm s^2\sigma$ band where NIG
+(dotted) is not. The scale-dependence, as calibrated on the PDF shape, does not
+improve the $\xi_2$ fit beyond a well-chosen constant.}
+\label{fig:lambdaimp}
+\end{figure}
 
 \begin{figure}[h]
 \centering
