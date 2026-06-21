@@ -9,59 +9,16 @@ PDF, Gaussian.
 import sys
 from pathlib import Path
 import numpy as np
-from scipy.special import kv
 from astropy.cosmology import FlatLambdaCDM
 from halocat.cosmology import get_cosmology
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from liulu import StreamingModel
-from liulu.physics.base import VelocityPDF
-from liulu.physics.los_projection import project_to_los
-from liulu.physics.velocity_pdf import SkewTPDF, GaussianPDF
+from liulu.physics.velocity_pdf import SkewTPDF, GaussianPDF, NIGPDF
 from empirical_pdf_test import build_skewt_and_xi, EmpiricalPDF, DATA, DV
-from pdf_bakeoff import gh_pdf
 
 Y_MAX = 30.0
-
-
-class NIGPDF(VelocityPDF):
-    """GH(lambda=-1/2) LOS velocity PDF, moment-matched per (r_perp,r_par);
-    Gaussian fallback where the (skew,kurt) are outside the NIG domain."""
-
-    def __init__(self, moments):
-        self._mean = project_to_los(moments, 1, "m")
-        self._c2 = project_to_los(moments, 2, "c")
-        self._c3 = project_to_los(moments, 3, "c")
-        self._c4 = project_to_los(moments, 4, "c")
-        self.fallback_frac = None
-
-    def __call__(self, v_los, r_perp, r_par):
-        v_los, r_perp, r_par = np.broadcast_arrays(
-            np.asarray(v_los, float), np.asarray(r_perp, float), np.asarray(r_par, float))
-        mean = self._mean(r_perp, r_par); c2 = self._c2(r_perp, r_par)
-        c3 = self._c3(r_perp, r_par); c4 = self._c4(r_perp, r_par)
-        safe = np.where(c2 > 0, c2, 1.0)
-        std = np.sqrt(safe)
-        S = np.where(c2 > 0, c3 / safe**1.5, 0.0)
-        K = np.where(c2 > 0, c4 / safe**2 - 3.0, 0.0)
-        feas = (c2 > 0) & (3 * K - 4 * S**2 > 1e-4) & (K > 5.0 / 3.0 * S**2 + 1e-4) & (np.abs(S) > 1e-4)
-        self.fallback_frac = 1.0 - feas.mean()
-        with np.errstate(all="ignore"):
-            denom = np.where(3 * K - 4 * S**2 > 0, 3 * K - 4 * S**2, 1.0)
-            rho2 = np.clip(S**2 / denom, 0.0, 0.999)
-            rho = np.sign(S) * np.sqrt(rho2)
-            chi = 9 * rho2 / np.where(np.abs(S) > 0, S**2, 1.0)
-            alpha = np.sqrt(chi / (safe * (1 - rho2)**2))
-            beta = rho * alpha
-            gamma = alpha * np.sqrt(np.clip(1 - rho2, 1e-6, 1.0))
-            delta = chi / gamma
-            mu = mean - delta * beta / gamma
-            pnig = gh_pdf(v_los, alpha, beta, delta, -0.5, mu)
-            z = (v_los - mean) / std
-            pg = np.exp(-0.5 * z * z) / (std * np.sqrt(2 * np.pi))
-        out = np.where(feas & np.isfinite(pnig) & (pnig > 0), pnig, pg)
-        return np.where(c2 > 0, out, 0.0)
 
 
 def main():
@@ -81,7 +38,6 @@ def main():
     import warnings; warnings.simplefilter("ignore")
     mk = lambda pdf: StreamingModel(xi_real, pdf, aH=aH, y_max=Y_MAX, n_y=600).multipoles(s_c, ell_max=4)
     g = mk(GaussianPDF(mm)); st = mk(SkewTPDF(mm)); ni = mk(nigpdf); em = mk(emp)
-    print(f"NIG Gaussian-fallback fraction (last call): {nigpdf.fallback_frac:.1%}")
 
     print(f"\n{'s':>6} | {'xi2_meas':>9} {'err':>6} {'gauss':>9} {'skewt':>9} {'NIG(GH)':>9} {'emp':>9}")
     for i in range(len(s_c)):

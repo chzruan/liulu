@@ -9,7 +9,8 @@ import numpy as np
 import pytest
 
 from liulu.physics.base import PairwiseVelocityMoments
-from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF
+from liulu.physics.velocity_pdf import (
+    GaussianPDF, SkewTPDF, NIGPDF, GeneralizedHyperbolicPDF)
 
 
 class ConstantMoments(PairwiseVelocityMoments):
@@ -172,3 +173,84 @@ class TestSkewTMomentRecovery:
         not the symmetric Gaussian fallback."""
         norm, mean, std, g1, g2 = self._recover(gamma_r=-0.6, kappa_r=1.5)
         assert g1 < -0.3  # clearly non-zero skewness, well away from Gaussian
+
+
+def _pdf_moments(pdf, v_grid):
+    """Integrate a VelocityPDF at mu_r=1 (r_perp=0) and return its moments."""
+    p = pdf(v_grid, np.array([0.0]), np.array([30.0])).ravel()
+    norm = np.trapezoid(p, v_grid)
+    mean = np.trapezoid(v_grid * p, v_grid)
+    var = np.trapezoid((v_grid - mean) ** 2 * p, v_grid)
+    sd = np.sqrt(var)
+    g1 = np.trapezoid((v_grid - mean) ** 3 * p, v_grid) / sd ** 3
+    g2 = np.trapezoid((v_grid - mean) ** 4 * p, v_grid) / sd ** 4 - 3.0
+    return norm, mean, sd, g1, g2
+
+
+class TestNIGPDF:
+    """Normal-inverse-Gaussian (generalised hyperbolic, lambda=-1/2) PDF.
+    Should reproduce the same four LOS moments as the skew-t but with a
+    Gaussian-mixture shape. Evaluated at mu_r=1 (r_perp=0) for clean targets."""
+
+    @pytest.mark.parametrize("gamma_r,kappa_r", [(-0.6, 1.5), (0.4, 1.0), (-0.8, 2.5)])
+    def test_recovers_first_four_moments(self, gamma_r, kappa_r):
+        mom = ConstantMoments(v_r=-50.0, sigma_r=300.0, sigma_t=200.0,
+                              gamma_r=gamma_r, kappa_r=kappa_r, kappa_t=0.5)
+        v = np.linspace(-7000.0, 7000.0, 400001)
+        norm, mean, sd, g1, g2 = _pdf_moments(NIGPDF(mom), v)
+        assert norm == pytest.approx(1.0, abs=2e-3)
+        assert mean == pytest.approx(-50.0, abs=1.0)
+        assert sd == pytest.approx(300.0, rel=3e-3)
+        assert g1 == pytest.approx(gamma_r, abs=0.03)
+        assert g2 == pytest.approx(kappa_r, abs=0.08)
+
+    def test_gaussian_fallback_outside_nig_domain(self):
+        """When excess kurtosis < 5/3 skewness^2 the NIG is infeasible -> the
+        PDF must fall back to a (symmetric) Gaussian, not blow up."""
+        mom = ConstantMoments(v_r=0.0, sigma_r=300.0, sigma_t=200.0,
+                              gamma_r=1.0, kappa_r=1.0, kappa_t=0.0)  # 1.0 < 5/3*1.0
+        v = np.linspace(-6000.0, 6000.0, 200001)
+        norm, mean, sd, g1, g2 = _pdf_moments(NIGPDF(mom), v)
+        assert norm == pytest.approx(1.0, abs=2e-3)
+        assert sd == pytest.approx(300.0, rel=3e-3)
+        assert abs(g1) < 0.02     # fell back to Gaussian: no skew
+        assert abs(g2) < 0.02     # ... and no excess kurtosis
+
+    def test_3d_array_broadcasting(self):
+        """Works on the (n_s, n_mu, n_y)-shaped arrays the streaming model
+        passes, returning finite, non-negative densities."""
+        mom = ConstantMoments(gamma_r=-0.5, kappa_r=1.5)
+        pdf = NIGPDF(mom)
+        v = np.linspace(-1000, 1000, 7)[None, None, :]
+        rp = np.full((2, 3, 1), 5.0)
+        rpar = np.full((2, 3, 1), 8.0)
+        out = pdf(v, rp, rpar)
+        assert out.shape == (2, 3, 7)
+        assert np.all(np.isfinite(out)) and np.all(out >= 0)
+
+
+class TestGeneralizedHyperbolicPDF:
+
+    def test_lambda_minus_half_equals_nig(self):
+        mom = ConstantMoments(gamma_r=-0.6, kappa_r=1.5)
+        v = np.linspace(-4000, 4000, 4001)
+        a = GeneralizedHyperbolicPDF(mom, lam=-0.5)(v, np.array([0.0]), np.array([30.0]))
+        b = NIGPDF(mom)(v, np.array([0.0]), np.array([30.0]))
+        np.testing.assert_allclose(a, b, rtol=1e-10, atol=1e-30)
+
+    def test_general_lambda_recovers_moments(self):
+        """Full GH with lambda != -1/2 (numerical match) reproduces the four
+        target moments."""
+        import warnings
+        mom = ConstantMoments(v_r=-40.0, sigma_r=280.0, sigma_t=200.0,
+                              gamma_r=-0.5, kappa_r=1.6, kappa_t=0.0)
+        v = np.linspace(-7000.0, 7000.0, 400001)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            norm, mean, sd, g1, g2 = _pdf_moments(
+                GeneralizedHyperbolicPDF(mom, lam=1.0), v)
+        assert norm == pytest.approx(1.0, abs=3e-3)
+        assert mean == pytest.approx(-40.0, abs=1.5)
+        assert sd == pytest.approx(280.0, rel=5e-3)
+        assert g1 == pytest.approx(-0.5, abs=0.05)
+        assert g2 == pytest.approx(1.6, abs=0.12)

@@ -368,3 +368,229 @@ class SkewTPDF(VelocityPDF):
                 w, v_c, alpha, nu = _moments_to_st_params(m, s, g1, g2)
                 result[mask] = _skewt_pdf(v_sub, w, v_c, alpha, nu)
         return result.reshape(out_shape)
+
+
+# ─── Generalized hyperbolic / normal-inverse-Gaussian ──────────────────
+#
+# The generalised hyperbolic distribution (GHD; Barndorff-Nielsen 1977) is a
+# normal variance-mean (Gaussian) mixture: X = mu + beta*p + sqrt(p)*Z with
+# Z ~ N(0,1) and p ~ generalised-inverse-Gaussian.  Kuruvilla & Porciani (2018,
+# arXiv:1710.09379) show it models the line-of-sight pairwise-velocity PDF far
+# better than the Gaussian/exponential/skew-t.  It strictly generalises the
+# skew-t (a boundary limit) and contains the Gaussian, hyperbolic,
+# normal-inverse-Gaussian (NIG; lambda=-1/2) and variance-gamma laws as special
+# cases.  See docs/streaming_model_report.tex for the moment->parameter algebra.
+
+
+def _gh_density(v, alpha, beta, delta, lam, mu):
+    """Generalised hyperbolic density (Kuruvilla & Porciani 2018, eq. 47).
+
+    Parameters
+    ----------
+    v : ndarray
+        Random variable (LOS pairwise velocity, km/s).
+    alpha, beta, delta, lam, mu : float or ndarray
+        Tail (alpha), asymmetry (beta, |beta|<alpha), scale (delta>0), class
+        index (lam) and location (mu).  Broadcast against ``v``.
+    """
+    g = np.sqrt(alpha ** 2 - beta ** 2)
+    log_c = (lam * np.log(g) - 0.5 * np.log(2.0 * np.pi)
+             - (lam - 0.5) * np.log(alpha) - lam * np.log(delta)
+             - np.log(special.kv(lam, delta * g)))
+    q = np.sqrt(delta ** 2 + (v - mu) ** 2)
+    return (np.exp(log_c) * q ** (lam - 0.5) * np.exp(beta * (v - mu))
+            * special.kv(lam - 0.5, alpha * q))
+
+
+def _nig_params_from_moments(mean, var, gamma1, gamma2):
+    """Analytic NIG (GH with lambda = -1/2) parameters from the first four
+    moments.  Vectorised.
+
+    The NIG (skewness, excess kurtosis) domain is gamma2 > (5/3) gamma1**2;
+    points outside (or with var<=0) are flagged invalid for a Gaussian fallback.
+
+    Returns
+    -------
+    (alpha, beta, delta, mu, valid) : tuple of ndarray
+    """
+    mean = np.asarray(mean, dtype=np.float64)
+    var = np.asarray(var, dtype=np.float64)
+    g1 = np.asarray(gamma1, dtype=np.float64)
+    g2 = np.asarray(gamma2, dtype=np.float64)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        denom = 3.0 * g2 - 4.0 * g1 ** 2
+        valid = (var > 0) & (g2 > (5.0 / 3.0) * g1 ** 2 + 1e-9) & (denom > 0)
+        sym = np.abs(g1) < 1e-9
+        rho2 = np.where(sym, 0.0, g1 ** 2 / np.where(denom > 0, denom, 1.0))
+        rho2 = np.clip(rho2, 0.0, 1.0 - 1e-9)
+        rho = np.sign(g1) * np.sqrt(rho2)
+        # zeta = delta*gamma (= delta*sqrt(alpha^2-beta^2))
+        zeta = np.where(sym, 3.0 / np.where(g2 > 0, g2, 1.0),
+                        9.0 * rho2 / np.where(np.abs(g1) > 0, g1 ** 2, 1.0))
+        one_m = 1.0 - rho2
+        safe_var = np.where(var > 0, var, 1.0)
+        alpha = np.sqrt(zeta / (safe_var * one_m ** 2))
+        beta = rho * alpha
+        gam = alpha * np.sqrt(one_m)
+        delta = zeta / gam
+        mu = mean - delta * beta / gam
+    return alpha, beta, delta, mu, valid
+
+
+def _gh_shape_skew_kurt(lam, zeta, rho):
+    """(skewness, excess kurtosis, reference variance at alpha=1) of a GH with
+    affine-invariant shape (lam, zeta=delta*gamma, rho=beta/alpha).
+
+    Uses the GIG mixing cumulants via Bessel-function ratios
+    R_n = K_{lam+n}(zeta) / K_lam(zeta) and the normal variance-mean mixture
+    cumulant relations.
+    """
+    K0 = special.kv(lam, zeta)
+    R1, R2, R3, R4 = (special.kv(lam + n, zeta) / K0 for n in (1, 2, 3, 4))
+    m = zeta / (1.0 - rho ** 2)                  # E[p] scale with alpha=1
+    Ep = m * R1
+    k2p = m ** 2 * (R2 - R1 ** 2)
+    k3p = m ** 3 * (R3 - 3 * R2 * R1 + 2 * R1 ** 3)
+    k4p = m ** 4 * (R4 - 4 * R3 * R1 - 3 * R2 ** 2 + 12 * R2 * R1 ** 2 - 6 * R1 ** 4)
+    k2 = rho ** 2 * k2p + Ep
+    k3 = rho ** 3 * k3p + 3 * rho * k2p
+    k4 = rho ** 4 * k4p + 6 * rho ** 2 * k3p + 3 * k2p
+    return k3 / k2 ** 1.5, k4 / k2 ** 2, k2
+
+
+def _gh_params_from_moments_scalar(lam, mean, var, gamma1, gamma2):
+    """Numerically match (mean, var, gamma1, gamma2) to GH (alpha,beta,delta,mu)
+    at fixed lam by solving for the invariant shape (zeta, rho).  Returns None
+    if the solver fails or the result is outside the GH domain."""
+    def eqs(u):
+        zeta = np.exp(u[0])
+        rho = np.tanh(u[1])
+        s, k, _ = _gh_shape_skew_kurt(lam, zeta, rho)
+        return [s - gamma1, k - gamma2]
+
+    seed = [np.log(2.0), np.arctanh(np.clip(np.sign(gamma1) * 0.3, -0.9, 0.9))]
+    try:
+        sol, _, ier, _ = fsolve(eqs, seed, full_output=True)
+    except Exception:
+        return None
+    if ier != 1:
+        return None
+    zeta = np.exp(sol[0])
+    rho = np.tanh(sol[1])
+    _, _, var0 = _gh_shape_skew_kurt(lam, zeta, rho)
+    if not np.isfinite(var0) or var0 <= 0:
+        return None
+    b = np.sqrt(var / var0)                       # affine scale to match variance
+    alpha = 1.0 / b
+    beta = rho / b
+    delta = (zeta / np.sqrt(1.0 - rho ** 2)) * b
+    gam = np.sqrt(1.0 - rho ** 2) / b
+    # GH mean = mu + beta*E[p], with E[p] = (delta/gamma) K_{lam+1}(zeta)/K_lam(zeta)
+    R1 = special.kv(lam + 1, zeta) / special.kv(lam, zeta)
+    mu = mean - beta * (delta / gam) * R1
+    if not np.all(np.isfinite([alpha, beta, delta, mu])) or alpha <= abs(beta):
+        return None
+    return alpha, beta, delta, mu
+
+
+class GeneralizedHyperbolicPDF(VelocityPDF):
+    """Generalised hyperbolic LOS pairwise-velocity PDF (Kuruvilla & Porciani
+    2018).  A normal variance-mean (Gaussian) mixture; strictly generalises the
+    skew-t.
+
+    The four projected LOS moments (mean, variance, skewness, excess kurtosis)
+    are matched to the GH parameters at a fixed class index ``lam``:
+
+    - ``lam == -0.5`` (NIG) uses the analytic, fully vectorised inversion
+      (fast; the recommended default -- see :class:`NIGPDF`);
+    - other ``lam`` use a per-(unique-moment) numerical match (slower).
+
+    Points whose (skewness, excess kurtosis) fall outside the attainable region
+    fall back to a Gaussian with the same first two moments.
+
+    Parameters
+    ----------
+    moments : PairwiseVelocityMoments
+    lam : float
+        GH class index (default -0.5 = NIG).
+    """
+
+    def __init__(self, moments: PairwiseVelocityMoments, *, lam: float = -0.5):
+        self.lam = float(lam)
+        self._mean_los = project_to_los(moments, n=1, mode="m")
+        self._c2_los = project_to_los(moments, n=2, mode="c")
+        self._c3_los = project_to_los(moments, n=3, mode="c")
+        self._c4_los = project_to_los(moments, n=4, mode="c")
+
+    def _los_moments(self, r_perp, r_par):
+        mean = self._mean_los(r_perp, r_par)
+        c2 = self._c2_los(r_perp, r_par)
+        c3 = self._c3_los(r_perp, r_par)
+        c4 = self._c4_los(r_perp, r_par)
+        safe = np.where(c2 > 0, c2, 1.0)
+        g1 = np.where(c2 > 0, c3 / safe ** 1.5, 0.0)
+        g2 = np.where(c2 > 0, c4 / safe ** 2 - 3.0, 0.0)
+        return mean, c2, g1, g2
+
+    def __call__(self, v_los, r_perp, r_par):
+        v_los = np.asarray(v_los, dtype=np.float64)
+        mean, c2, g1, g2 = self._los_moments(r_perp, r_par)
+        mean = np.atleast_1d(np.asarray(mean, dtype=np.float64))
+        c2 = np.atleast_1d(np.asarray(c2, dtype=np.float64))
+        g1 = np.atleast_1d(np.asarray(g1, dtype=np.float64))
+        g2 = np.atleast_1d(np.asarray(g2, dtype=np.float64))
+        std = np.sqrt(np.maximum(c2, 0.0))
+        out_shape = np.broadcast_shapes(v_los.shape, mean.shape)
+
+        if abs(self.lam + 0.5) < 1e-12:
+            alpha, beta, delta, mu, valid = _nig_params_from_moments(mean, c2, g1, g2)
+        else:
+            alpha, beta, delta, mu, valid = self._params_general(mean, c2, g1, g2)
+
+        with np.errstate(invalid="ignore", divide="ignore",
+                         over="ignore", under="ignore"):
+            p = _gh_density(v_los, alpha, beta, delta, self.lam, mu)
+
+        bad = (~valid) | ~np.isfinite(p) | (p < 0)
+        if np.any(bad):
+            safe_std = np.where(std > 0, std, 1.0)
+            z = (v_los - mean) / safe_std
+            gauss = np.exp(-0.5 * z * z) / (safe_std * np.sqrt(2.0 * np.pi))
+            p = np.where(bad, gauss, p)
+        return np.where(np.broadcast_to(std, out_shape) > 0, p, 0.0)
+
+    def _params_general(self, mean, var, g1, g2):
+        """Per-(unique-moment) numerical GH matching for lam != -0.5."""
+        shape = mean.shape
+        mean_f = mean.ravel(); var_f = var.ravel()
+        g1_f = g1.ravel(); g2_f = g2.ravel()
+        alpha = np.ones(mean_f.size); beta = np.zeros(mean_f.size)
+        delta = np.ones(mean_f.size); mu = mean_f.copy()
+        valid = np.zeros(mean_f.size, dtype=bool)
+        key = np.round(np.column_stack([var_f, g1_f, g2_f]), 6)
+        uniq, inverse = np.unique(key, axis=0, return_inverse=True)
+        for uid in range(len(uniq)):
+            sel = inverse == uid
+            v0, s1, s2 = var_f[sel][0], g1_f[sel][0], g2_f[sel][0]
+            if v0 <= 0:
+                continue
+            res = _gh_params_from_moments_scalar(self.lam, 0.0, v0, s1, s2)
+            if res is None:
+                continue
+            a, b, d, mu0 = res            # mu0 = location for mean = 0
+            alpha[sel] = a; beta[sel] = b; delta[sel] = d
+            mu[sel] = mean_f[sel] + mu0   # shift to each point's mean
+            valid[sel] = True
+        return (alpha.reshape(shape), beta.reshape(shape), delta.reshape(shape),
+                mu.reshape(shape), valid.reshape(shape))
+
+
+class NIGPDF(GeneralizedHyperbolicPDF):
+    """Normal-inverse-Gaussian LOS pairwise-velocity PDF (GH with lambda=-1/2).
+
+    Analytic, vectorised four-moment matching with Gaussian fallback; the
+    recommended fast default among the generalised-hyperbolic family.
+    """
+
+    def __init__(self, moments: PairwiseVelocityMoments):
+        super().__init__(moments, lam=-0.5)

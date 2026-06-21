@@ -323,6 +323,83 @@ limiting cases. In particular the skew-$t$ currently used by \texttt{liulu} is a
 boundary limit of the GHD ($\alpha\to|\beta|$, $\lambda<0$), so the GHD
 \emph{strictly generalises} the present model and cannot do worse.
 
+\subsection*{From velocity moments to GH parameters}
+\label{sec:gh-moments}
+
+The streaming model supplies, at each $(r_\perp,r_\parallel)$, the four LOS
+moments (projected from the radial--tangential $c_{ij}$): mean $m$, variance
+$\sigma^2$, standardised skewness $\gamma_1$ and excess kurtosis $\gamma_2$.
+These must be inverted to the GH parameters $(\alpha,\beta,\delta,\mu)$ at a
+chosen class index $\lambda$. Write $\gamma=\sqrt{\alpha^2-\beta^2}$,
+$\rho=\beta/\alpha$ and the affine-invariant ``shape''
+$\zeta=\delta\gamma$. Two routes are implemented.
+
+\paragraph{NIG ($\lambda=-1/2$): closed form.} The normal-inverse-Gaussian
+moments are
+\begin{equation}
+m = \mu + \frac{\delta\beta}{\gamma},\qquad
+\sigma^2 = \frac{\delta\,\alpha^2}{\gamma^3},\qquad
+\gamma_1 = \frac{3\beta}{\alpha\sqrt{\delta\gamma}},\qquad
+\gamma_2 = \frac{3\left(1+4\beta^2/\alpha^2\right)}{\delta\gamma}.
+\end{equation}
+Eliminating with $\rho$ and $\zeta$ gives an explicit inversion:
+\begin{equation}
+\boxed{\;
+\rho^2 = \frac{\gamma_1^2}{3\gamma_2-4\gamma_1^2},\quad
+\zeta = \frac{9\rho^2}{\gamma_1^2},\quad
+\alpha = \sqrt{\frac{\zeta}{\sigma^2\,(1-\rho^2)^2}},\quad
+\beta=\rho\,\alpha,\quad
+\delta=\frac{\zeta}{\gamma},\quad
+\mu = m-\frac{\delta\beta}{\gamma}\; }
+\end{equation}
+with $\rho=\mathrm{sign}(\gamma_1)\sqrt{\rho^2}$ (and, for the symmetric case
+$\gamma_1=0$: $\beta=0$, $\zeta=3/\gamma_2$). The inversion is real only inside
+the NIG domain
+\begin{equation}
+\gamma_2 > \tfrac{5}{3}\,\gamma_1^2 ,
+\end{equation}
+outside which (or for $\sigma^2\le0$) the model falls back to a Gaussian with the
+same $(m,\sigma^2)$. The whole map is vectorised over the $(s,\mu,y)$ grid.
+
+\paragraph{General $\lambda$.} The GHD is the normal variance--mean mixture
+$X=\mu+\beta p+\sqrt{p}\,Z$, $Z\sim\mathcal{N}(0,1)$, with
+$p\sim\mathrm{GIG}(\lambda,\delta^2,\gamma^2)$. The GIG moments are Bessel ratios,
+\begin{equation}
+\mathbb{E}[p^{\,n}]=\left(\frac{\delta}{\gamma}\right)^{n}
+\frac{K_{\lambda+n}(\zeta)}{K_{\lambda}(\zeta)}\equiv
+\left(\frac{\delta}{\gamma}\right)^{n} R_n(\lambda,\zeta),
+\end{equation}
+and the cumulants of $X$ follow from those of $p$ through the mixture relations
+\begin{equation}
+\kappa_2(X)=\beta^2\kappa_2(p)+\mathbb{E}[p],\quad
+\kappa_3(X)=\beta^3\kappa_3(p)+3\beta\,\kappa_2(p),\quad
+\kappa_4(X)=\beta^4\kappa_4(p)+6\beta^2\kappa_3(p)+3\kappa_2(p),
+\end{equation}
+where $\kappa_{2,3,4}(p)$ are the central cumulants of $p$ (polynomials in
+$R_1\ldots R_4$). Since $\gamma_1=\kappa_3/\kappa_2^{3/2}$ and
+$\gamma_2=\kappa_4/\kappa_2^{2}$ are affine-invariant, they depend only on the
+shape $(\lambda,\zeta,\rho)$; we solve the $2\times2$ system
+\begin{equation}
+\gamma_1(\lambda,\zeta,\rho)=\gamma_1^{\rm tgt},\qquad
+\gamma_2(\lambda,\zeta,\rho)=\gamma_2^{\rm tgt}
+\end{equation}
+numerically for $(\zeta,\rho)$, then set the scale from $\sigma^2$ by the affine
+rescaling $\delta\!\to\!b\,\delta$, $\alpha\!\to\!\alpha/b$ with
+$b=\sqrt{\sigma^2/\sigma_0^2}$ ($\sigma_0^2$ the reference variance at
+$\alpha=1$), and the location from
+\begin{equation}
+\mu = m-\beta\,\frac{\delta}{\gamma}\,R_1(\lambda,\zeta),
+\end{equation}
+i.e.\ subtracting the GH mean offset $\beta\,\mathbb{E}[p]$. The NIG closed form
+is the special case $R_1=1$ (since $K_{1/2}=K_{-1/2}$).
+
+\paragraph{Implementation.} \texttt{liulu.physics.velocity\_pdf} provides
+\texttt{NIGPDF} (the analytic, vectorised default) and
+\texttt{GeneralizedHyperbolicPDF(lam=\dots)} (general $\lambda$, per-unique-moment
+numerical match), both \texttt{VelocityPDF} subclasses built from a
+\texttt{PairwiseVelocityMoments} object exactly like \texttt{SkewTPDF} and
+requiring no change to the numerics layer.
+
 \paragraph{Shape bake-off.} Constraining each candidate to the \emph{same} first
 four moments of the measured PDF in representative dip cells and comparing shapes
 by the KL divergence $D(\mathrm{emp}\,\|\,\mathrm{model})$
@@ -399,14 +476,16 @@ dashed) falls short.}
 \label{fig:nigxi2}
 \end{figure}
 
-\paragraph{Recommendation.} Implement a GHD/NIG \texttt{VelocityPDF} in
-\texttt{liulu}, mirroring \texttt{SkewTPDF}: project the $c_{ij}$ to the four LOS
-moments, match to GH parameters, and evaluate via modified Bessel functions
-(Eq.~47 of Kuruvilla \& Porciani). NIG ($\lambda=-1/2$, analytic four-moment
-inversion) is the natural default; the full five-parameter GHD ($\lambda$ fitted
-or emulated, with its known scale dependence) is the high-accuracy option. This
-is a single new physics class with no change to the numerics layer---exactly the
-extensibility the architecture is designed for.
+\paragraph{Implementation status.} The GHD/NIG velocity PDF is now part of
+\texttt{liulu} (\texttt{liulu.physics.velocity\_pdf}): \texttt{NIGPDF}
+($\lambda=-1/2$, analytic vectorised four-moment inversion; the recommended
+default) and \texttt{GeneralizedHyperbolicPDF(lam=\dots)} (general $\lambda$ via
+the numerical $(\zeta,\rho)$ match of \S\ref{sec:gh-moments}), both
+\texttt{VelocityPDF} subclasses constructed from a
+\texttt{PairwiseVelocityMoments} object exactly like \texttt{SkewTPDF}, with no
+change to the numerics layer and unit tests covering normalisation, moment
+recovery, the Gaussian fallback and the $\lambda=-1/2\equiv$ NIG identity. They
+are drop-in replacements for \texttt{SkewTPDF} in \texttt{StreamingModel}.
 
 \section{Conclusions}
 \label{sec:conclusions}
