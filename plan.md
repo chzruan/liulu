@@ -64,6 +64,14 @@
 > `sigma_r^2 = 2(sigma_v^2 - psi_par)`, `sigma_t^2 = 2(sigma_v^2 - psi_perp)`
 > with the parallel/perpendicular velocity-correlation kernels.
 >
+> **Tabulated-input extrapolation (cf. §2.2 `interpolation.py`).** Out-of-range
+> queries no longer silently return 0. `TabulatedMoments` uses constant (edge)
+> extrapolation on both sides — so dispersions plateau instead of collapsing to
+> 0 (which the PDF would read as "no pairs" and drop from the integral).
+> `TabulatedXi` edge-extrapolates below `r_min` (keeping small-scale clustering
+> in `1+xi`) and returns 0 above `r_max`. Both emit a one-shot `RuntimeWarning`
+> when queried outside the table.
+>
 > **Repo hygiene.** Byte-compiled files and the skew-t `.npz` cache are no
 > longer tracked (`.gitignore` added); the cache regenerates on first use.
 

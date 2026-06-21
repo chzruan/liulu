@@ -1,0 +1,106 @@
+"""Tests for the out-of-range / extrapolation policy of the interpolators
+and the Tabulated* physics inputs that rely on them.
+"""
+
+import warnings
+
+import numpy as np
+import pytest
+
+from liulu.numerics.interpolation import log_linear_interp, log_spline_interp
+from liulu.physics.real_space import TabulatedXi
+from liulu.physics.pairwise_velocity import TabulatedMoments
+from liulu.physics.velocity_pdf import GaussianPDF
+
+
+R = np.array([1.0, 2.0, 5.0, 10.0, 20.0])
+Y = np.array([10.0, 8.0, 4.0, 2.0, 1.0])
+
+
+@pytest.mark.parametrize("interp", [log_linear_interp, log_spline_interp])
+class TestInterpolatorFillPolicy:
+
+    def test_edge_extrapolation_both_sides(self, interp):
+        f = interp(R, Y, fill_value="edge", warn=False)
+        assert f(0.1)[0] == pytest.approx(Y[0])    # below -> first value
+        assert f(50.0)[0] == pytest.approx(Y[-1])  # above -> last value
+        assert f(2.0)[0] == pytest.approx(8.0)     # in-range unchanged
+
+    def test_asymmetric_fill(self, interp):
+        f = interp(R, Y, fill_value=("edge", 0.0), warn=False)
+        assert f(0.1)[0] == pytest.approx(Y[0])    # low side: edge
+        assert f(50.0)[0] == pytest.approx(0.0)    # high side: zero
+
+    def test_scalar_fill_backward_compatible(self, interp):
+        f = interp(R, Y, fill_value=0.0, warn=False)
+        assert f(0.1)[0] == pytest.approx(0.0)
+        assert f(50.0)[0] == pytest.approx(0.0)
+
+    def test_nonpositive_x_does_not_crash(self, interp):
+        """log(x<=0) is nan/-inf; must resolve to the below-range fill, not NaN."""
+        f = interp(R, Y, fill_value=("edge", 0.0), warn=False)
+        out = f(np.array([-1.0, 0.0, 2.0]))
+        assert np.isfinite(out).all()
+        assert out[0] == pytest.approx(Y[0])   # x<0 treated as below-range
+        assert out[2] == pytest.approx(8.0)
+
+    def test_warns_out_of_range(self, interp):
+        f = interp(R, Y, name="quantity", warn=True)
+        with pytest.warns(RuntimeWarning, match="below table minimum"):
+            f(np.array([0.1, 2.0]))
+        with pytest.warns(RuntimeWarning, match="above table maximum"):
+            f(np.array([2.0, 50.0]))
+
+    def test_warn_false_is_silent(self, interp):
+        f = interp(R, Y, warn=False)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # any warning -> failure
+            f(np.array([0.1, 50.0]))
+
+
+class TestTabulatedMomentsEdgeExtrapolation:
+    """The hazard fix: below r_min the dispersions must plateau (edge value),
+    so pairs are NOT dropped from the streaming integral (var=0 -> PDF=0)."""
+
+    def _moments(self):
+        r = np.array([1.0, 2.0, 5.0, 10.0])
+        return TabulatedMoments(
+            r_table=r, v_r=np.full(4, -100.0),
+            sigma_r=np.full(4, 300.0), sigma_t=np.full(4, 200.0))
+
+    def test_dispersion_does_not_collapse_to_zero(self):
+        mom = self._moments()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            c20 = mom.c_20(np.array([0.5]))   # r=0.5 < r_min=1.0
+        assert c20[0] == pytest.approx(300.0 ** 2)  # edge value, not 0
+
+    def test_pdf_normalised_below_table(self):
+        mom = self._moments()
+        pdf = GaussianPDF(mom)
+        v = np.linspace(-3000.0, 3000.0, 20000)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            p = pdf(v, np.array([0.0]), np.array([0.5])).ravel()  # below r_min
+        # Previously this was identically 0 (pair silently dropped); now ~1.
+        assert np.trapezoid(p, v) == pytest.approx(1.0, abs=1e-3)
+
+    def test_warns_when_queried_below_table(self):
+        mom = self._moments()
+        with pytest.warns(RuntimeWarning, match="TabulatedMoments"):
+            mom.c_20(np.array([0.5]))
+
+
+class TestTabulatedXiEdgePolicy:
+    """xi(r): constant edge extrapolation below r_min, zero above r_max."""
+
+    def _xi(self):
+        return TabulatedXi(r_table=np.array([1.0, 2.0, 5.0, 10.0]),
+                           xi_table=np.array([5.0, 2.0, 0.5, 0.1]))
+
+    def test_low_side_edge_high_side_zero(self):
+        xi = self._xi()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            assert xi(np.array([0.3]))[0] == pytest.approx(5.0)   # edge
+            assert xi(np.array([50.0]))[0] == pytest.approx(0.0)  # zero

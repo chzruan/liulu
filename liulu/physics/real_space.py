@@ -33,7 +33,12 @@ class TabulatedXi(RealSpaceCorrelation):
             self._interp = interpolator(self._r, self._xi)
         else:
             from ..numerics.interpolation import log_linear_interp
-            self._interp = log_linear_interp(self._r, self._xi)
+            # Constant (edge) extrapolation below r_min so the (1+xi) streaming
+            # weight keeps clustering on small scales; xi -> 0 above r_max
+            # (its physical large-separation limit).
+            self._interp = log_linear_interp(
+                self._r, self._xi, fill_value=("edge", 0.0),
+                name="TabulatedXi xi(r)")
 
     def __call__(self, r):
         return self._interp(r)

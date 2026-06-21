@@ -50,7 +50,15 @@ class TabulatedMoments(PairwiseVelocityMoments):
         from ..numerics.interpolation import log_linear_interp
 
         r = np.asarray(r_table, dtype=np.float64)
-        _interp = interpolator if interpolator is not None else log_linear_interp
+        if interpolator is not None:
+            _interp = interpolator
+        else:
+            # Constant (edge) extrapolation: outside the table the dispersions
+            # plateau to their boundary value rather than collapsing to 0
+            # (which the PDF would read as "no pairs" and drop from the integral).
+            def _interp(r_, y_):
+                return log_linear_interp(r_, y_, fill_value="edge",
+                                         name="TabulatedMoments")
 
         sigma_r = np.asarray(sigma_r, dtype=np.float64)
         sigma_t = np.asarray(sigma_t, dtype=np.float64)
