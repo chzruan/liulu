@@ -445,52 +445,87 @@ def _gh_shape_skew_kurt(lam, zeta, rho):
     R_n = K_{lam+n}(zeta) / K_lam(zeta) and the normal variance-mean mixture
     cumulant relations.
     """
-    K0 = special.kv(lam, zeta)
-    R1, R2, R3, R4 = (special.kv(lam + n, zeta) / K0 for n in (1, 2, 3, 4))
-    m = zeta / (1.0 - rho ** 2)                  # E[p] scale with alpha=1
-    Ep = m * R1
-    k2p = m ** 2 * (R2 - R1 ** 2)
-    k3p = m ** 3 * (R3 - 3 * R2 * R1 + 2 * R1 ** 3)
-    k4p = m ** 4 * (R4 - 4 * R3 * R1 - 3 * R2 ** 2 + 12 * R2 * R1 ** 2 - 6 * R1 ** 4)
-    k2 = rho ** 2 * k2p + Ep
-    k3 = rho ** 3 * k3p + 3 * rho * k2p
-    k4 = rho ** 4 * k4p + 6 * rho ** 2 * k3p + 3 * k2p
-    return k3 / k2 ** 1.5, k4 / k2 ** 2, k2
+    with np.errstate(all="ignore"):
+        K0 = special.kv(lam, zeta)
+        R1, R2, R3, R4 = (special.kv(lam + n, zeta) / K0 for n in (1, 2, 3, 4))
+        m = zeta / (1.0 - rho ** 2)                  # E[p] scale with alpha=1
+        Ep = m * R1
+        k2p = m ** 2 * (R2 - R1 ** 2)
+        k3p = m ** 3 * (R3 - 3 * R2 * R1 + 2 * R1 ** 3)
+        k4p = m ** 4 * (R4 - 4 * R3 * R1 - 3 * R2 ** 2 + 12 * R2 * R1 ** 2 - 6 * R1 ** 4)
+        k2 = rho ** 2 * k2p + Ep
+        k3 = rho ** 3 * k3p + 3 * rho * k2p
+        k4 = rho ** 4 * k4p + 6 * rho ** 2 * k3p + 3 * k2p
+        return k3 / k2 ** 1.5, k4 / k2 ** 2, k2
 
 
-def _gh_params_from_moments_scalar(lam, mean, var, gamma1, gamma2):
-    """Numerically match (mean, var, gamma1, gamma2) to GH (alpha,beta,delta,mu)
-    at fixed lam by solving for the invariant shape (zeta, rho).  Returns None
-    if the solver fails or the result is outside the GH domain."""
-    def eqs(u):
-        zeta = np.exp(u[0])
-        rho = np.tanh(u[1])
-        s, k, _ = _gh_shape_skew_kurt(lam, zeta, rho)
-        return [s - gamma1, k - gamma2]
+def _gh_invert_shape(lam, g1, g2, n_iter=60, tol=1e-7):
+    """Vectorised solve of the GH invariant shape (zeta=delta*gamma, rho=beta/alpha)
+    from (skewness, excess kurtosis) at per-point ``lam``.
 
-    seed = [np.log(2.0), np.arctanh(np.clip(np.sign(gamma1) * 0.3, -0.9, 0.9))]
-    try:
-        sol, _, ier, _ = fsolve(eqs, seed, full_output=True)
-    except Exception:
-        return None
-    if ier != 1:
-        return None
-    zeta = np.exp(sol[0])
-    rho = np.tanh(sol[1])
-    _, _, var0 = _gh_shape_skew_kurt(lam, zeta, rho)
-    if not np.isfinite(var0) or var0 <= 0:
-        return None
-    b = np.sqrt(var / var0)                       # affine scale to match variance
-    alpha = 1.0 / b
-    beta = rho / b
-    delta = (zeta / np.sqrt(1.0 - rho ** 2)) * b
-    gam = np.sqrt(1.0 - rho ** 2) / b
-    # GH mean = mu + beta*E[p], with E[p] = (delta/gamma) K_{lam+1}(zeta)/K_lam(zeta)
-    R1 = special.kv(lam + 1, zeta) / special.kv(lam, zeta)
-    mu = mean - beta * (delta / gam) * R1
-    if not np.all(np.isfinite([alpha, beta, delta, mu])) or alpha <= abs(beta):
-        return None
-    return alpha, beta, delta, mu
+    Damped Newton on (u, w) = (log zeta, arctanh rho), seeded from the analytic
+    NIG solution; Jacobian by finite differences. Works on arrays (lam, g1, g2
+    broadcast together). Returns (zeta, rho, ok).
+    """
+    g1 = np.asarray(g1, dtype=np.float64)
+    g2 = np.asarray(g2, dtype=np.float64)
+    lam = np.broadcast_to(np.asarray(lam, dtype=np.float64), g1.shape).astype(np.float64)
+    with np.errstate(all="ignore"):
+        denom = 3.0 * g2 - 4.0 * g1 ** 2
+        rho2 = np.where(np.abs(g1) > 1e-9, g1 ** 2 / denom, 0.0)
+        rho2 = np.clip(rho2, 0.0, 0.95)
+        rho0 = np.sign(g1) * np.sqrt(rho2)
+        zeta0 = np.where(np.abs(g1) > 1e-9, 9.0 * rho2 / np.maximum(g1 ** 2, 1e-12),
+                         3.0 / np.maximum(g2, 1e-3))
+    zeta0 = np.clip(zeta0, 1e-2, 1e3)
+    u = np.log(zeta0)
+    w = np.arctanh(np.clip(rho0, -0.95, 0.95))
+    h = 1e-5
+    ok = np.zeros(g1.shape, dtype=bool)
+    for _ in range(n_iter):
+        with np.errstate(all="ignore"):
+            zeta, rho = np.exp(u), np.tanh(w)
+            s, k, _ = _gh_shape_skew_kurt(lam, zeta, rho)
+            f1, f2 = s - g1, k - g2
+            ok = ok | (np.maximum(np.abs(f1), np.abs(f2)) < tol)
+            if np.all(ok):
+                break
+            su, ku, _ = _gh_shape_skew_kurt(lam, np.exp(u + h), rho)
+            sw, kw, _ = _gh_shape_skew_kurt(lam, zeta, np.tanh(w + h))
+            J11, J21 = (su - s) / h, (ku - k) / h
+            J12, J22 = (sw - s) / h, (kw - k) / h
+            det = J11 * J22 - J12 * J21
+            det = np.where(np.abs(det) < 1e-30, np.nan, det)
+            du = -(J22 * f1 - J12 * f2) / det
+            dw = -(-J21 * f1 + J11 * f2) / det
+            du = np.clip(du, -0.7, 0.7)
+            dw = np.clip(dw, -0.7, 0.7)
+            upd = ~ok & np.isfinite(du) & np.isfinite(dw)
+            u = np.where(upd, u + du, u)
+            w = np.where(upd, w + dw, w)
+    zeta, rho = np.exp(u), np.tanh(w)
+    s, k, _ = _gh_shape_skew_kurt(lam, zeta, rho)
+    ok = (np.maximum(np.abs(s - g1), np.abs(k - g2)) < 1e-3) & np.isfinite(zeta) & (np.abs(rho) < 0.999)
+    return zeta, rho, ok
+
+
+def _gh_params_vectorized(lam, mean, var, g1, g2):
+    """Vectorised GH (alpha,beta,delta,mu,valid) at per-point ``lam`` from the
+    four moments, using :func:`_gh_invert_shape` + affine scaling."""
+    lam = np.broadcast_to(np.asarray(lam, dtype=np.float64), np.shape(g1)).astype(np.float64)
+    zeta, rho, ok = _gh_invert_shape(lam, g1, g2)
+    with np.errstate(all="ignore"):
+        _, _, var0 = _gh_shape_skew_kurt(lam, zeta, rho)
+        b = np.sqrt(var / var0)
+        alpha = 1.0 / b
+        beta = rho / b
+        delta = zeta / np.sqrt(1.0 - rho ** 2) * b
+        gam = np.sqrt(1.0 - rho ** 2) / b
+        R1 = special.kv(lam + 1, zeta) / special.kv(lam, zeta)
+        mu = mean - beta * (delta / gam) * R1
+    valid = (ok & (var > 0) & np.isfinite(alpha) & np.isfinite(delta)
+             & np.isfinite(mu) & (alpha > np.abs(beta)))
+    return alpha, beta, delta, mu, valid
 
 
 class GeneralizedHyperbolicPDF(VelocityPDF):
@@ -499,11 +534,17 @@ class GeneralizedHyperbolicPDF(VelocityPDF):
     skew-t.
 
     The four projected LOS moments (mean, variance, skewness, excess kurtosis)
-    are matched to the GH parameters at a fixed class index ``lam``:
+    are matched to the GH parameters at class index ``lam``:
 
     - ``lam == -0.5`` (NIG) uses the analytic, fully vectorised inversion
       (fast; the recommended default -- see :class:`NIGPDF`);
-    - other ``lam`` use a per-(unique-moment) numerical match (slower).
+    - any other scalar ``lam`` uses a vectorised damped-Newton shape solve;
+    - ``lam`` may also be a **callable** ``lam(r_perp, r_par)`` returning a
+      per-separation class index -- this realises the *scale-dependent* GHD of
+      Kuruvilla & Porciani (2018), in which the fifth (shape) parameter drifts
+      with pair separation. Calibrate such a ``lam(r)`` from a measured velocity
+      PDF (e.g. via :func:`calibrate_gh_lambda` in
+      ``scripts/calibrate_gh_lambda.py``).
 
     Points whose (skewness, excess kurtosis) fall outside the attainable region
     fall back to a Gaussian with the same first two moments.
@@ -511,12 +552,13 @@ class GeneralizedHyperbolicPDF(VelocityPDF):
     Parameters
     ----------
     moments : PairwiseVelocityMoments
-    lam : float
-        GH class index (default -0.5 = NIG).
+    lam : float or callable
+        GH class index (default -0.5 = NIG), or ``lam(r_perp, r_par) -> ndarray``
+        for a scale-dependent shape.
     """
 
-    def __init__(self, moments: PairwiseVelocityMoments, *, lam: float = -0.5):
-        self.lam = float(lam)
+    def __init__(self, moments: PairwiseVelocityMoments, *, lam=-0.5):
+        self.lam = lam if callable(lam) else float(lam)
         self._mean_los = project_to_los(moments, n=1, mode="m")
         self._c2_los = project_to_los(moments, n=2, mode="c")
         self._c3_los = project_to_los(moments, n=3, mode="c")
@@ -542,14 +584,20 @@ class GeneralizedHyperbolicPDF(VelocityPDF):
         std = np.sqrt(np.maximum(c2, 0.0))
         out_shape = np.broadcast_shapes(v_los.shape, mean.shape)
 
-        if abs(self.lam + 0.5) < 1e-12:
+        if callable(self.lam):
+            lam = np.broadcast_to(np.atleast_1d(np.asarray(self.lam(r_perp, r_par),
+                                                           dtype=np.float64)), mean.shape)
+        else:
+            lam = self.lam
+
+        if np.isscalar(lam) and abs(lam + 0.5) < 1e-12:
             alpha, beta, delta, mu, valid = _nig_params_from_moments(mean, c2, g1, g2)
         else:
-            alpha, beta, delta, mu, valid = self._params_general(mean, c2, g1, g2)
+            alpha, beta, delta, mu, valid = _gh_params_vectorized(lam, mean, c2, g1, g2)
 
         with np.errstate(invalid="ignore", divide="ignore",
                          over="ignore", under="ignore"):
-            p = _gh_density(v_los, alpha, beta, delta, self.lam, mu)
+            p = _gh_density(v_los, alpha, beta, delta, lam, mu)
 
         bad = (~valid) | ~np.isfinite(p) | (p < 0)
         if np.any(bad):
@@ -558,31 +606,6 @@ class GeneralizedHyperbolicPDF(VelocityPDF):
             gauss = np.exp(-0.5 * z * z) / (safe_std * np.sqrt(2.0 * np.pi))
             p = np.where(bad, gauss, p)
         return np.where(np.broadcast_to(std, out_shape) > 0, p, 0.0)
-
-    def _params_general(self, mean, var, g1, g2):
-        """Per-(unique-moment) numerical GH matching for lam != -0.5."""
-        shape = mean.shape
-        mean_f = mean.ravel(); var_f = var.ravel()
-        g1_f = g1.ravel(); g2_f = g2.ravel()
-        alpha = np.ones(mean_f.size); beta = np.zeros(mean_f.size)
-        delta = np.ones(mean_f.size); mu = mean_f.copy()
-        valid = np.zeros(mean_f.size, dtype=bool)
-        key = np.round(np.column_stack([var_f, g1_f, g2_f]), 6)
-        uniq, inverse = np.unique(key, axis=0, return_inverse=True)
-        for uid in range(len(uniq)):
-            sel = inverse == uid
-            v0, s1, s2 = var_f[sel][0], g1_f[sel][0], g2_f[sel][0]
-            if v0 <= 0:
-                continue
-            res = _gh_params_from_moments_scalar(self.lam, 0.0, v0, s1, s2)
-            if res is None:
-                continue
-            a, b, d, mu0 = res            # mu0 = location for mean = 0
-            alpha[sel] = a; beta[sel] = b; delta[sel] = d
-            mu[sel] = mean_f[sel] + mu0   # shift to each point's mean
-            valid[sel] = True
-        return (alpha.reshape(shape), beta.reshape(shape), delta.reshape(shape),
-                mu.reshape(shape), valid.reshape(shape))
 
 
 class NIGPDF(GeneralizedHyperbolicPDF):
@@ -594,3 +617,148 @@ class NIGPDF(GeneralizedHyperbolicPDF):
 
     def __init__(self, moments: PairwiseVelocityMoments):
         super().__init__(moments, lam=-0.5)
+
+
+def scale_dependent_lambda(rp_grid, rpar_grid, lam_grid, fill=-0.5):
+    """Build a callable ``lam(r_perp, r_par)`` interpolating a calibrated
+    lambda(separation) table, for :class:`TabulatedGHPDF`. Outside the grid it
+    returns ``fill`` (default -0.5 = NIG), so the model degrades gracefully to
+    NIG on scales where no calibration exists.
+    """
+    from scipy.interpolate import RegularGridInterpolator
+    rgi = RegularGridInterpolator(
+        (np.asarray(rp_grid, dtype=np.float64), np.asarray(rpar_grid, dtype=np.float64)),
+        np.asarray(lam_grid, dtype=np.float64),
+        bounds_error=False, fill_value=float(fill))
+
+    def lam(r_perp, r_par):
+        rp, rpar = np.broadcast_arrays(np.atleast_1d(np.asarray(r_perp, dtype=np.float64)),
+                                       np.atleast_1d(np.asarray(r_par, dtype=np.float64)))
+        out = rgi(np.stack([rp.ravel(), rpar.ravel()], axis=-1)).reshape(rp.shape)
+        return np.where(np.isfinite(out), out, fill)
+
+    return lam
+
+
+def _gh_shape_solve_scalar(lam, g1, g2):
+    """Robust scalar solve of the GH invariant shape (zeta, rho) from (g1, g2)
+    at fixed lam (per-point fsolve, for the coarse tabulation grid). Returns
+    (nan, nan) on failure / infeasibility."""
+    def eqs(u):
+        z, r = np.exp(u[0]), np.tanh(u[1])
+        s, k, _ = _gh_shape_skew_kurt(lam, z, r)
+        return [s - g1, k - g2]
+    seed = [np.log(2.0), np.arctanh(np.clip(np.sign(g1) * 0.3, -0.9, 0.9))]
+    try:
+        sol, _, ier, _ = fsolve(eqs, seed, full_output=True)
+    except Exception:
+        return np.nan, np.nan
+    z, r = np.exp(sol[0]), np.tanh(sol[1])
+    s, k, _ = _gh_shape_skew_kurt(lam, z, r)
+    if ier != 1 or max(abs(s - g1), abs(k - g2)) > 1e-4 or not np.isfinite(z) or abs(r) >= 0.999:
+        return np.nan, np.nan
+    return z, r
+
+
+class TabulatedGHPDF(VelocityPDF):
+    """Generalised-hyperbolic LOS velocity PDF with **scale-dependent** shape,
+    its parameters tabulated over pair separation (Kuruvilla & Porciani 2018).
+
+    The expensive GH shape solve is done once on a coarse ``(r_perp, r_par)``
+    grid (the GH invariant shape ``(zeta, rho)`` is smooth in separation) and
+    interpolated thereafter; the first two moments (location, scale) are taken
+    from the *exact* local projected moments, so only the higher-order shape is
+    interpolated. The class index ``lam`` may vary with separation -- pass a
+    callable ``lam(r_perp, r_par)`` (e.g. the calibrated ``lam(r)`` of
+    :func:`calibrate_gh_lambda`) to realise the scale-dependent GHD.
+
+    Outside the tabulation grid, or where the shape solve fails, it falls back
+    to the analytic NIG (and then Gaussian), so it is always well defined.
+
+    Parameters
+    ----------
+    moments : PairwiseVelocityMoments
+    lam : float or callable
+        Class index, scalar or ``lam(r_perp, r_par) -> ndarray``.
+    rp_max, rpar_max : float
+        Extent of the tabulation grid in r_perp, r_par (Mpc/h).
+    n_rp, n_rpar : int
+        Grid resolution.
+    """
+
+    def __init__(self, moments: PairwiseVelocityMoments, *, lam=-0.5,
+                 rp_max=60.0, rpar_max=150.0, n_rp=48, n_rpar=80):
+        self.lam = lam
+        self._mean_los = project_to_los(moments, n=1, mode="m")
+        self._c2_los = project_to_los(moments, n=2, mode="c")
+        self._c3_los = project_to_los(moments, n=3, mode="c")
+        self._c4_los = project_to_los(moments, n=4, mode="c")
+        self._nig = NIGPDF(moments)
+
+        from scipy.interpolate import RegularGridInterpolator
+        rp_g = np.concatenate([[1e-3], np.geomspace(0.05, rp_max, n_rp - 1)])
+        rpar_g = np.concatenate([[1e-3], np.geomspace(0.05, rpar_max, n_rpar - 1)])
+        RP, RPAR = np.meshgrid(rp_g, rpar_g, indexing="ij")
+        mean, c2, g1, g2 = self._los_moments(RP, RPAR)
+        lam_g = (np.asarray(lam(RP, RPAR), float) if callable(lam)
+                 else np.full(RP.shape, float(lam)))
+        zeta = np.full(RP.shape, np.nan)
+        rho = np.full(RP.shape, np.nan)
+        gg1, gg2, ll = g1.ravel(), g2.ravel(), lam_g.ravel()
+        c2r = c2.ravel()
+        zf, rf = zeta.ravel(), rho.ravel()
+        for i in range(gg1.size):
+            if c2r[i] > 0 and gg2[i] > (5.0 / 3.0) * gg1[i] ** 2 + 1e-6:
+                zf[i], rf[i] = _gh_shape_solve_scalar(ll[i], gg1[i], gg2[i])
+        zeta = zf.reshape(RP.shape); rho = rf.reshape(RP.shape)
+        valid = np.isfinite(zeta) & np.isfinite(rho)
+        # interpolate the (smooth) shape; NaN -> 0 so fill marks invalid
+        kw = dict(bounds_error=False, fill_value=np.nan)
+        self._zeta_i = RegularGridInterpolator((rp_g, rpar_g), np.where(valid, zeta, np.nan), **kw)
+        self._rho_i = RegularGridInterpolator((rp_g, rpar_g), np.where(valid, rho, np.nan), **kw)
+        self._lam_i = RegularGridInterpolator((rp_g, rpar_g), lam_g, **kw)
+        self._coverage = valid.mean()
+
+    def _los_moments(self, r_perp, r_par):
+        mean = self._mean_los(r_perp, r_par)
+        c2 = self._c2_los(r_perp, r_par)
+        c3 = self._c3_los(r_perp, r_par)
+        c4 = self._c4_los(r_perp, r_par)
+        safe = np.where(c2 > 0, c2, 1.0)
+        g1 = np.where(c2 > 0, c3 / safe ** 1.5, 0.0)
+        g2 = np.where(c2 > 0, c4 / safe ** 2 - 3.0, 0.0)
+        return mean, c2, g1, g2
+
+    def __call__(self, v_los, r_perp, r_par):
+        v_los = np.asarray(v_los, dtype=np.float64)
+        rp = np.atleast_1d(np.asarray(r_perp, dtype=np.float64))
+        rpar = np.atleast_1d(np.asarray(r_par, dtype=np.float64))
+        mean, c2, g1, g2 = self._los_moments(rp, rpar)
+        mean, c2 = np.atleast_1d(mean), np.atleast_1d(c2)
+        std = np.sqrt(np.maximum(c2, 0.0))
+        out_shape = np.broadcast_shapes(v_los.shape, mean.shape)
+
+        pts = np.stack([np.broadcast_arrays(rp, rpar)[0].ravel(),
+                        np.broadcast_arrays(rp, rpar)[1].ravel()], axis=-1)
+        zeta = self._zeta_i(pts).reshape(mean.shape)
+        rho = self._rho_i(pts).reshape(mean.shape)
+        lam = self._lam_i(pts).reshape(mean.shape)
+        good = np.isfinite(zeta) & np.isfinite(rho) & (c2 > 0)
+
+        with np.errstate(all="ignore"):
+            _, _, var0 = _gh_shape_skew_kurt(lam, zeta, rho)
+            b = np.sqrt(c2 / var0)
+            alpha = 1.0 / b
+            beta = rho / b
+            delta = zeta / np.sqrt(1.0 - rho ** 2) * b
+            gam = np.sqrt(1.0 - rho ** 2) / b
+            R1 = special.kv(lam + 1, zeta) / special.kv(lam, zeta)
+            mu = mean - beta * (delta / gam) * R1
+            p = _gh_density(v_los, alpha, beta, delta, lam, mu)
+        good = good & np.isfinite(p) & (p >= 0)
+
+        # fallback to analytic NIG where the GH table is invalid/out of range
+        if not np.all(good):
+            p_nig = self._nig(v_los, rp, rpar)
+            p = np.where(good, p, p_nig)
+        return np.where(np.broadcast_to(std, out_shape) > 0, p, 0.0)

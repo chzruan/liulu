@@ -555,6 +555,66 @@ $\log_{10}M\ge12.5$): the few-percent $>$\,four-moment floor of any single
 parametric PDF, recoverable only with the full five-parameter GHD or a direct
 $\mathcal{P}(\vlos|r_\perp,r_\parallel)$ emulation.
 
+\paragraph{Modified gravity ($f(R)$).} The same NIG improvement carries to the
+$f(R)$ model (fRn1, $|f_{R0}|=10^{-5}$; identical $\Lambda$CDM background,
+$aH=91.018$), validated on 100 boxes at $\log_{10}M\ge13$ ($N\simeq4.7\times10^5$
+per box): $\xi_2$ full-range $\chi^2/\mathrm{ndof}$ = $3964$ (Gaussian) /
+$1006$ (skew-$t$) / $\mathbf{123}$ (NIG), with $\xi_0$ to $1.9\%$ -- the same
+$\sim8\times$ gain over skew-$t$ as in $\Lambda$CDM. The result is not specific
+to the gravity model.
+
+\section{Scale-dependent shape: the tabulated GHD}
+\label{sec:lambdar}
+
+NIG fixes the GH class index at $\lambda=-1/2$, but the bake-off
+(Table~\ref{tab:kl}) showed the best-fit $\lambda$ \emph{drifts with separation}
+($\lambda\approx2.3\to0.5$ from radial to transverse cells) -- the
+scale-dependence emphasised by Kuruvilla \& Porciani (2018). The full GHD lets
+this fifth parameter vary; the only cost is that, away from $\lambda=-1/2$, the
+shape match $(\gamma_1,\gamma_2)\to(\zeta,\rho)$ has no closed form.
+
+\paragraph{Calibration.} We fit $\lambda(r_\perp,r_\parallel)$ from the measured
+LOS velocity PDF: in each separation cell we minimise
+$D(\mathrm{emp}\,\|\,\mathrm{GH}(\lambda))$ at fixed four moments, adopting the
+fitted $\lambda$ only where it beats the $\lambda=-1/2$ NIG (else falling back to
+NIG). For the $\log_{10}M\ge13$ sample this updates $\sim1300$ cells with a
+median $\lambda\simeq1.2$.
+
+\paragraph{Tabulation (why no per-point solve).} Because $(\zeta,\rho)$ are
+\emph{smooth} functions of separation, we solve the (expensive) GH shape once on
+a coarse $(r_\perp,r_\parallel)$ grid and interpolate; the first two moments are
+taken from the exact local projection, so only the higher-order shape is
+tabulated. (For NIG the inversion is closed-form, so \emph{no} table is needed --
+the table exists only to carry the scale-dependent $\lambda$.) Outside the
+calibrated grid the model degrades gracefully to analytic NIG. This is
+implemented as \texttt{TabulatedGHPDF} with the calibrated
+\texttt{scale\_dependent\_lambda(...)}.
+
+\begin{table}[h]
+\centering
+\caption{Scale-dependent $\lambda(r)$ GHD vs.\ fixed-$\lambda$ NIG (and
+skew-$t$, Gaussian) for the $\xi_2$ fit, $\log_{10}M\ge13$, 100 boxes.}
+\label{tab:lambdar}
+\begin{tabular}{lccc}
+\toprule
+ & fracRMS full & $\chi^2/\mathrm{ndof}$ full & fracRMS dip \\
+\midrule
+Gaussian            & $65\%$ & $3486$ & $73\%$ \\
+skew-$t$            & $35\%$ & $817$  & $42\%$ \\
+NIG ($\lambda=-1/2$) & $22\%$ & $77$  & $9.0\%$ \\
+\textbf{scale-dep.\ GHD $\lambda(r)$} & $\mathbf{17\%}$ & $\mathbf{41}$ & $\mathbf{6.4\%}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The scale-dependent $\lambda(r)$ GHD roughly halves NIG's remaining $\xi_2$
+$\chi^2/\mathrm{ndof}$ ($77\to41$) and reduces the dip fracRMS to $6.4\%$,
+chasing the residual $>$\,four-moment floor. The marginal gain over NIG is
+modest -- NIG (moment matching) already does the heavy lifting from the
+skew-$t$ -- but it is real and free at evaluation time once tabulated.
+Calibration lives in \texttt{scripts/calibrate\_gh\_lambda.py}; the fitted
+$\lambda(r)$ table is a (sample-specific) data product.
+
 \section{Conclusions}
 \label{sec:conclusions}
 
