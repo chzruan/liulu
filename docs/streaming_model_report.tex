@@ -631,44 +631,51 @@ implemented as \texttt{TabulatedGHPDF} with the calibrated
 
 \begin{table}[h]
 \centering
-\caption{Scale-dependent $\lambda(r)$ GHD vs.\ fixed-$\lambda$ NIG (and
-skew-$t$, Gaussian) for the $\xi_2$ fit, $\log_{10}M\ge13$, 100 boxes. (Values
-here use the log-linear $\xi(r)$; with the log-log default the $\chi^2/\mathrm{
-ndof}$ become $\sim71$ for NIG and $35$ for $\lambda(r)$, and a single best
-constant $\lambda\simeq0.5$ reaches $21$ -- see Fig.~\ref{fig:lambdaimp}.)}
+\caption{The GH class index $\lambda$ tuned for the $\xi_2$ fit by calibrating
+against the OBSERVABLE ($\xi_2$ $\chi^2/\mathrm{ndof}$ directly), $\log_{10}M\ge
+13$ (LCDM, 100 boxes, log-log $\xi(r)$). A best-fit \emph{constant} already
+captures essentially all of NIG's recoverable deficit; a scale-dependent
+$\lambda(r)=a+b\ln r$ edges it in-sample (notably the FoG dip) but does not
+generalise across bias or gravity (Fig.~\ref{fig:lambdaxi2}).}
 \label{tab:lambdar}
-\begin{tabular}{lccc}
+\begin{tabular}{lccl}
 \toprule
- & fracRMS full & $\chi^2/\mathrm{ndof}$ full & fracRMS dip \\
+$\lambda$ choice & $\chi^2/\mathrm{ndof}$ full & dip & generalises? \\
 \midrule
-Gaussian            & $65\%$ & $3486$ & $73\%$ \\
-skew-$t$            & $35\%$ & $817$  & $42\%$ \\
-NIG ($\lambda=-1/2$) & $22\%$ & $77$  & $9.0\%$ \\
-\textbf{scale-dep.\ GHD $\lambda(r)$} & $\mathbf{17\%}$ & $\mathbf{41}$ & $\mathbf{6.4\%}$ \\
+NIG ($\lambda=-1/2$, no tuning)        & $70.5$ & $138$ & --- (baseline) \\
+best constant ($\lambda=0.77$)         & $21.7$ & $45.1$ & yes (refit per sample) \\
+\textbf{$\xi_2$-cal.\ $\lambda(r)=0.61{+}0.18\ln r$} & $\mathbf{20.7}$ & $\mathbf{31.5}$ & \textbf{no} (worse on fRn1) \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The scale-dependent $\lambda(r)$ GHD reduces NIG's remaining $\xi_2$
-$\chi^2/\mathrm{ndof}$ (with the log-log $\xi(r)$ default, $71\to35$),
-chasing the residual $>$\,four-moment floor; NIG (moment matching) already does
-the heavy lifting from the skew-$t$. Calibration lives in
-\texttt{scripts/calibrate\_gh\_lambda.py}; the fitted $\lambda(r)$ table is a
-(sample-specific) data product.
+\paragraph{Is the scale-dependence worth it? Two objectives, one answer: no.}
+\emph{Objective 1 -- the PDF shape.} The per-cell KL calibration above
+(\texttt{calibrate\_gh\_lambda.py}) optimises the LOS PDF \emph{shape}, which is
+not the quadrupole: judged on $\xi_2$ it \emph{loses} to a well-chosen constant
+(Fig.~\ref{fig:lambdaimp}; per-cell $\lambda(r)$ at $\chi^2/\mathrm{ndof}=35$ vs
+$21$ for a constant $\lambda\simeq0.5$, both far below NIG's $71$). The gain over
+NIG comes from choosing $\lambda\neq-1/2$, not from its scale-dependence.
 
-\paragraph{Is the scale-dependence worth it?} \emph{Not, as calibrated.}
-Comparing against the best \emph{single} constant $\lambda$
-(Fig.~\ref{fig:lambdaimp}) shows that a constant $\lambda\simeq0.5$ reaches
-$\chi^2/\mathrm{ndof}=21$ -- \emph{better} than the per-cell scale-dependent
-$\lambda(r)$ ($35$), and both far below NIG's $\lambda=-1/2$ ($71$). So the gain
-over NIG comes from choosing $\lambda\neq-1/2$, not from its scale-dependence.
-The reason: the per-cell calibration minimises the KL divergence of the
-\emph{PDF shape} at each separation, which is not the same objective as the
-integrated $\xi_2$ (and the per-cell fit is noisier than a single global value).
-A scale-dependent $\lambda$ that genuinely beats the best constant would need to
-be calibrated against the observable itself (or strongly smoothed). The
-practical recommendation is therefore: NIG (analytic) as the default, and a
-single tuned $\lambda\simeq0.5$ GHD as the cheap accuracy upgrade.
+\emph{Objective 2 -- the observable.} The fair test is to minimise the $\xi_2$
+$\chi^2$ itself (\texttt{calibrate\_gh\_lambda\_xi2.py}). On LCDM $\log_{10}M\ge
+13$ the observable-calibrated $\lambda(r)$ finally nudges \emph{ahead} of the
+best constant (Table~\ref{tab:lambdar}: $20.7$ vs $21.7$ full; dip $31.5$ vs
+$45.1$, a genuine $\sim30\%$ improvement in the hardest region). But that
+scale-dependence is overfitting: refit independently on four mass cuts and on
+fRn1 (Fig.~\ref{fig:lambdaxi2}), the optimal slope $b$ has no consistent sign
+($+0.18,\,+0.001,\,-0.40,\,-2.4,\,+0.002$ from $\log_{10}M\ge13$ down through
+the cuts and fRn1), every full-range gain is $\lesssim1$ in
+$\chi^2/\mathrm{ndof}$, and on the out-of-distribution fRn1 sample $\lambda(r)$
+is \emph{worse} than the constant (full $27$ vs $22$; dip $17$ vs $5$). Winning
+only where it was tuned is the signature of fitting per-sample noise.
+
+\paragraph{Recommendation.} Use a single constant $\lambda$ (refit per
+sample/gravity), with NIG ($\lambda=-1/2$, analytic, zero tuning) as the safe
+default. A scale-dependent $\lambda(r)$ is not worth the extra parameter: the
+constant already removes $\sim70$--$90\%$ of NIG's $\xi_2$ $\chi^2$ across
+samples, and what remains is the genuine $>$\,four-moment floor, not something a
+smooth $\lambda(r)$ can absorb.
 
 \begin{figure}[h]
 \centering
@@ -685,6 +692,20 @@ improve the $\xi_2$ fit beyond a well-chosen constant.}
 
 \begin{figure}[h]
 \centering
+\includegraphics[width=\textwidth]{figs/lambda_xi2_calibration.pdf}
+\caption{Calibrating $\lambda$ against the $\xi_2$ \emph{observable} (not the PDF
+shape). Left: LCDM $\log_{10}M\ge13$ $\xi_2$ residual -- the $\xi_2$-calibrated
+$\lambda(r)$ (green) edges the best constant (red), both well inside the $\pm
+s^2\sigma$ band where NIG (dotted) is not. Right: $\xi_2$ $\chi^2/\mathrm{ndof}$
+(log scale) across four mass cuts and fRn1; the observable-calibrated
+$\lambda(r)$ only matches or beats the constant on the LCDM samples it was tuned
+on, and is clearly worse on the out-of-distribution fRn1 -- it does not
+generalise. A constant $\lambda$ (NIG as fallback) is the robust choice.}
+\label{fig:lambdaxi2}
+\end{figure}
+
+\begin{figure}[h]
+\centering
 \includegraphics[width=\textwidth]{figs/pdf_comparison_fiducial.pdf}
 \caption{Fiducial $\Lambda$CDM (imodel=0, $z=0.25$, $\log_{10}M\ge13$, 100
 boxes): redshift-space multipoles for the four velocity-PDF choices. Top:
@@ -693,7 +714,8 @@ model}-\xi_\ell^{\rm meas})$ with the $\pm s^2\sigma$ band (grey) and the
 quadrupole dip ($3$--$5.5\Mpch$) shaded. The Gaussian (dotted) and skew-$t$
 (dashed) swing far outside the errors in the $\xi_2$ dip, while NIG (blue) and
 the scale-dependent GHD (green) track the measurement; the GHD is marginally
-tighter still.}
+tighter still in-sample, though that extra tuning does not generalise
+(\S\ref{sec:lambdar}).}
 \label{fig:pdfcomp}
 \end{figure}
 
@@ -724,8 +746,13 @@ bias: NIG improves the $\xi_2$ fit over the skew-t by $\sim10$--$25\times$ in
 $\chi^2/\mathrm{ndof}$ for the well-populated samples and is statistically tied
 only at the shot-noise-limited $\log_{10}M\ge14$ cut. The NIG/GH PDF is now
 implemented in \texttt{liulu} as a drop-in \texttt{VelocityPDF}
-(\S\ref{sec:gh}); adopting it as the default---with the full five-parameter GHD
-or a measured-PDF emulator for the last percent---is the recommended path
-forward.
+(\S\ref{sec:gh}) and is the recommended default. Pushing further with a
+\emph{scale-dependent} class index $\lambda(r)$ does \emph{not} pay off:
+calibrated either on the PDF shape or directly on the $\xi_2$ observable
+(\S\ref{sec:lambdar}), it at best ties a single tuned constant $\lambda$
+in-sample and then fails to generalise across bias and to modified gravity --
+the textbook signature of overfitting. The robust ladder is therefore NIG
+(analytic, zero-tuning) $\to$ a single tuned constant-$\lambda$ GHD $\to$ a
+measured-PDF emulator for the last percent.
 
 \end{document}
