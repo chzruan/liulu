@@ -67,6 +67,7 @@ def main():
         bot.set_ylabel(rf"$s^2(\xi_{{{ell}}}^{{\rm model}}-\xi_{{{ell}}}^{{\rm meas}})$")
         if col == 1:
             bot.axvspan(3, 5.5, color="C3", alpha=0.07, zorder=-1)  # the dip
+        bot.set_xlim(s.min() * 0.9, s.max() * 1.1)   # trim empty low-s range
     axes[0, 0].legend(fontsize=9, loc="best")
     fig.suptitle("Fiducial LCDM (imodel=0, z=0.25, log$_{10}M\\geq$13, 100 boxes): "
                  "streaming model vs velocity-PDF choice", fontsize=13)
