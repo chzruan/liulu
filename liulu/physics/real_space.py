@@ -32,11 +32,14 @@ class TabulatedXi(RealSpaceCorrelation):
         if interpolator is not None:
             self._interp = interpolator(self._r, self._xi)
         else:
-            from ..numerics.interpolation import log_linear_interp
-            # Constant (edge) extrapolation below r_min so the (1+xi) streaming
-            # weight keeps clustering on small scales; xi -> 0 above r_max
-            # (its physical large-separation limit).
-            self._interp = log_linear_interp(
+            from ..numerics.interpolation import loglog_interp
+            # Power-law (log-log) interpolation: xi(r) is steeply falling and
+            # ~power-law, so log-log is near-exact and avoids the convex
+            # overestimate of log-linear (which biased the model monopole ~1.4%
+            # high). Constant (edge) extrapolation below r_min keeps clustering
+            # on small scales; xi -> 0 above r_max. log-log falls back to
+            # log-linear where xi is non-positive.
+            self._interp = loglog_interp(
                 self._r, self._xi, fill_value=("edge", 0.0),
                 name="TabulatedXi xi(r)")
 

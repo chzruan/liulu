@@ -7,7 +7,8 @@ import warnings
 import numpy as np
 import pytest
 
-from liulu.numerics.interpolation import log_linear_interp, log_spline_interp
+from liulu.numerics.interpolation import (
+    log_linear_interp, log_spline_interp, loglog_interp)
 from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
 from liulu.physics.velocity_pdf import GaussianPDF
@@ -104,3 +105,30 @@ class TestTabulatedXiEdgePolicy:
             warnings.simplefilter("ignore")
             assert xi(np.array([0.3]))[0] == pytest.approx(5.0)   # edge
             assert xi(np.array([50.0]))[0] == pytest.approx(0.0)  # zero
+
+
+class TestLogLogInterp:
+    """Power-law (log-log) interpolation for xi(r) -- the monopole-bias fix."""
+
+    def test_exact_for_power_law(self):
+        r = np.geomspace(1.0, 50.0, 12)
+        xi = 3.0 * r ** -1.8                       # a power law
+        f_ll = loglog_interp(r, xi, fill_value="edge", warn=False)
+        f_lin = log_linear_interp(r, xi, fill_value="edge", warn=False)
+        rq = np.geomspace(1.2, 40.0, 60)
+        true = 3.0 * rq ** -1.8
+        err_loglog = np.max(np.abs(f_ll(rq) / true - 1.0))
+        err_loglin = np.max(np.abs(f_lin(rq) / true - 1.0))
+        assert err_loglog < 1e-6                   # log-log is exact for a power law
+        assert err_loglin > 100 * err_loglog       # log-linear has a real (convex) bias
+
+    def test_asymmetric_edge_zero_fill(self):
+        r = np.array([1.0, 2.0, 5.0, 10.0]); xi = np.array([5.0, 2.0, 0.5, 0.1])
+        f = loglog_interp(r, xi, fill_value=("edge", 0.0), warn=False)
+        assert f(0.3)[0] == pytest.approx(5.0)     # below -> edge
+        assert f(50.0)[0] == pytest.approx(0.0)    # above -> zero
+
+    def test_falls_back_on_nonpositive(self):
+        r = np.array([1.0, 2.0, 5.0, 10.0]); xi = np.array([5.0, 2.0, -0.1, 0.05])
+        f = loglog_interp(r, xi, fill_value=("edge", 0.0), warn=False)
+        assert np.all(np.isfinite(f(np.array([1.5, 3.0, 8.0]))))   # robust to xi<=0

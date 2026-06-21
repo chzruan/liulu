@@ -6,7 +6,9 @@ calibration-free PDFs, with a residual row.
 (NIG represents the GH family: the scale-dependent GHD overlaps it to plotting
 precision and needs a per-sample lambda calibration, so it is omitted here.)
 """
+import argparse
 import sys
+from pathlib import Path
 import numpy as np
 import warnings
 warnings.simplefilter("ignore")
@@ -18,18 +20,29 @@ sys.path.insert(0, ".")
 sys.path.insert(0, "scripts")
 from massbin_summary import models_for
 
-CUTS = [("12.5", "halos_LCDM_imodel0_M12p5", r"1.4\times10^{-3}"),
-        ("13.0", "halos_LCDM_imodel0",       r"3.8\times10^{-4}"),
-        ("13.5", "halos_LCDM_imodel0_M13p5", r"9.8\times10^{-5}"),
-        ("14.0", "halos_LCDM_imodel0_M14p0", r"1.8\times10^{-5}")]
+BOX = 1024.0
 STYLE = [("Gaussian", 2, "C1", ":", 1.5), ("skew-t", 2, "C3", "--", 1.8),
          ("NIG (GH)", 2, "C0", "-", 2.0)]
 
 
-def main():
+def cuts_for(gravity):
+    base = f"halos_{gravity}_imodel0"
+    return [("12.5", f"{base}_M12p5"), ("13.0", base),
+            ("13.5", f"{base}_M13p5"), ("14.0", f"{base}_M14p0")]
+
+
+def mean_ndens(outdir):
+    """Mean number density from the per-box caches."""
+    ns = [int(np.load(f)["n"]) for f in sorted(Path("data/measurements", outdir).glob("box_*.npz"))]
+    return np.mean(ns) / BOX ** 3 if ns else np.nan
+
+
+def main(gravity):
+    CUTS = cuts_for(gravity)
     fig, axes = plt.subplots(2, 4, figsize=(18, 8), sharex=True,
                              gridspec_kw={"height_ratios": [2, 1]})
-    for col, (lab, outdir, ndens) in enumerate(CUTS):
+    for col, (lab, outdir) in enumerate(CUTS):
+        ndens = f"{mean_ndens(outdir):.1e}".replace("e-0", r"\times10^{-") + "}"
         s, x2, e2, x0, e0, G, T, N = models_for(outdir)
         preds = {"Gaussian": G, "skew-t": T, "NIG (GH)": N}
         top, bot = axes[0, col], axes[1, col]
@@ -49,15 +62,17 @@ def main():
             top.set_ylabel(r"$s^2\,\xi_2(s)\ [(\mathrm{Mpc}/h)^2]$")
             bot.set_ylabel(r"$s^2(\xi_2^{\rm model}-\xi_2^{\rm meas})$")
             top.legend(fontsize=9, loc="lower left")
-    fig.suptitle(r"Quadrupole vs velocity-PDF choice across halo bias "
-                 r"(LCDM, $z=0.25$, 100 boxes). Ranking Gaussian $<$ skew-t $<$ NIG "
-                 r"holds at all masses; at the rarest, shot-noise-limited sample they converge.",
+    fig.suptitle(rf"Quadrupole vs velocity-PDF choice across halo bias "
+                 rf"({gravity}, $z=0.25$, 100 boxes). Ranking Gaussian $<$ skew-t $<$ NIG "
+                 rf"holds at all masses; at the rarest, shot-noise-limited sample they converge.",
                  fontsize=12)
     fig.tight_layout()
-    out = "plots/pdf_comparison_massbins.pdf"
+    out = f"plots/pdf_comparison_massbins_{gravity}.pdf"
     fig.savefig(out, bbox_inches="tight")
     print(f"Saved {out}")
 
 
 if __name__ == "__main__":
-    main()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--gravity", default="LCDM", help="LCDM or fRn1")
+    main(ap.parse_args().gravity)

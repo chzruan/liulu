@@ -540,7 +540,7 @@ Gaussian (dotted) fall short, most visibly in the $\xi_2$ dip.}
 
 \begin{figure}[h]
 \centering
-\includegraphics[width=\textwidth]{figs/pdf_comparison_massbins.pdf}
+\includegraphics[width=\textwidth]{figs/pdf_comparison_massbins_LCDM.pdf}
 \caption{The quadrupole $\xi_2$ across halo bias (four mass cuts, decreasing
 number density left to right; LCDM, 100 boxes), for the three calibration-free
 PDFs. Top: $s^2\xi_2$ with measurements; bottom: residuals with the
@@ -573,8 +573,32 @@ $f(R)$ model (fRn1, $|f_{R0}|=10^{-5}$; identical $\Lambda$CDM background,
 $aH=91.018$), validated on 100 boxes at $\log_{10}M\ge13$ ($N\simeq4.7\times10^5$
 per box): $\xi_2$ full-range $\chi^2/\mathrm{ndof}$ = $3964$ (Gaussian) /
 $1006$ (skew-$t$) / $\mathbf{123}$ (NIG), with $\xi_0$ to $1.9\%$ -- the same
-$\sim8\times$ gain over skew-$t$ as in $\Lambda$CDM. The result is not specific
-to the gravity model.
+$\sim8\times$ gain over skew-$t$ as in $\Lambda$CDM. Repeating the full
+four-mass sweep on fRn1 (Fig.~\ref{fig:massbins_frn1}) reproduces the
+$\Lambda$CDM ranking essentially bin-for-bin (NIG $\xi_2$ $\chi^2/\mathrm{ndof}$
+$730/115/9/3$ from $\log_{10}M\ge12.5$ to $14$, vs.\ skew-$t$
+$10646/1012/40/2$). The improvement is not specific to the gravity model.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{figs/pdf_comparison_massbins_fRn1.pdf}
+\caption{As Fig.~\ref{fig:massbins} but for the $f(R)$ model (fRn1): the
+Gaussian $<$ skew-$t$ $<$ NIG ranking, and its bias dependence, carry over to
+modified gravity essentially unchanged.}
+\label{fig:massbins_frn1}
+\end{figure}
+
+\paragraph{A monopole numerical note.} A small ($\sim1.4\%$) \emph{common}
+offset in $\xi_0$ -- present for \emph{all} PDFs -- was traced not to the
+velocity model but to the input $\xi(r)$ interpolation: the default log-linear
+scheme (linear in $\xi$ vs $\log r$) overestimates the convex, steeply-falling
+$\xi(r)$ between the coarse measured bins, biasing the $(1+\xi)$ streaming
+weight high. Switching \texttt{TabulatedXi} to \textbf{log-log} interpolation
+(linear in $\log\xi$ vs $\log r$, near-exact for the $\sim$power-law $\xi$, with
+a log-linear fallback where $\xi\le0$) removes most of it: the NIG monopole
+fractional RMS at $s>3\Mpch$ drops to $\sim0.8\%$ ($\Lambda$CDM, $\log_{10}M\ge
+13$) and $\sim0.4\%$ at $\log_{10}M\ge12.5$. This is now the package default and
+does not materially affect $\xi_2$ (velocity-dominated).
 
 \section{Scale-dependent shape: the tabulated GHD}
 \label{sec:lambdar}

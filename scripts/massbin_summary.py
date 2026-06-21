@@ -63,21 +63,26 @@ def chi2n(pred, meas, err, msk):
     return np.sum(((pred[msk] - meas[msk]) / err[msk]) ** 2) / msk.sum()
 
 
-print(f"{'cut':>5} {'metric':>16} | {'Gauss':>8} {'SkewT':>8} {'NIG':>8}")
-print("-" * 56)
-for lab, outdir in CUTS:
-    s, x2, e2, x0, e0, G, T, N = models_for(outdir)
-    full = s > 0; dip = (s >= 3) & (s <= 5.5)
-    for name, msk in [("xi2 fracRMS full", full), ("xi2 fracRMS dip", dip)]:
-        print(f"{lab:>5} {name:>16} | {frac_rms(G[2],x2,msk):8.1%} {frac_rms(T[2],x2,msk):8.1%} {frac_rms(N[2],x2,msk):8.1%}")
-    print(f"{lab:>5} {'xi2 chi2/ndof ful':>16} | {chi2n(G[2],x2,e2,full):8.0f} {chi2n(T[2],x2,e2,full):8.0f} {chi2n(N[2],x2,e2,full):8.0f}")
-    print(f"{lab:>5} {'xi0 fracRMS full':>16} | {frac_rms(G[0],x0,full):8.1%} {frac_rms(T[0],x0,full):8.1%} {frac_rms(N[0],x0,full):8.1%}")
+def main():
+    print(f"{'cut':>5} {'metric':>16} | {'Gauss':>8} {'SkewT':>8} {'NIG':>8}")
     print("-" * 56)
+    for lab, outdir in CUTS:
+        s, x2, e2, x0, e0, G, T, N = models_for(outdir)
+        full = s > 0; dip = (s >= 3) & (s <= 5.5)
+        for name, msk in [("xi2 fracRMS full", full), ("xi2 fracRMS dip", dip)]:
+            print(f"{lab:>5} {name:>16} | {frac_rms(G[2],x2,msk):8.1%} {frac_rms(T[2],x2,msk):8.1%} {frac_rms(N[2],x2,msk):8.1%}")
+        print(f"{lab:>5} {'xi2 chi2/ndof ful':>16} | {chi2n(G[2],x2,e2,full):8.0f} {chi2n(T[2],x2,e2,full):8.0f} {chi2n(N[2],x2,e2,full):8.0f}")
+        print(f"{lab:>5} {'xi0 fracRMS full':>16} | {frac_rms(G[0],x0,full):8.1%} {frac_rms(T[0],x0,full):8.1%} {frac_rms(N[0],x0,full):8.1%}")
+        print("-" * 56)
 
-# inspect the 14.0 dip (zero-crossing) explicitly
-print("\n=== log10M>=14.0 xi2 in/near the dip (zero-crossing) ===")
-s, x2, e2, _, _, G, T, N = models_for("halos_LCDM_imodel0_M14p0")
-print(f"{'s':>6} {'meas':>9} {'err':>7} {'SkewT':>9} {'NIG':>9}")
-for i in range(len(s)):
-    if 2.0 <= s[i] <= 9.0:
-        print(f"{s[i]:6.2f} {x2[i]:9.4f} {e2[i]:7.4f} {T[2][i]:9.4f} {N[2][i]:9.4f}")
+    # inspect the 14.0 dip (zero-crossing) explicitly
+    print("\n=== log10M>=14.0 xi2 in/near the dip (zero-crossing) ===")
+    s, x2, e2, _, _, G, T, N = models_for("halos_LCDM_imodel0_M14p0")
+    print(f"{'s':>6} {'meas':>9} {'err':>7} {'SkewT':>9} {'NIG':>9}")
+    for i in range(len(s)):
+        if 2.0 <= s[i] <= 9.0:
+            print(f"{s[i]:6.2f} {x2[i]:9.4f} {e2[i]:7.4f} {T[2][i]:9.4f} {N[2][i]:9.4f}")
+
+
+if __name__ == "__main__":
+    main()

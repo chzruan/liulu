@@ -134,3 +134,43 @@ def log_spline_interp(x, y, fill_value=0.0, name="table", warn=True):
         return result
 
     return interpolator
+
+
+def loglog_interp(x, y, fill_value=0.0, name="table", warn=True):
+    """Power-law interpolation: linear in (log x, log y). Near-exact for the
+    steeply-falling, ~power-law xi(r) of the streaming weight, where ordinary
+    log-linear interpolation overestimates the convex curve between bins and
+    biases the model monopole high.
+
+    Robust to non-positive y: points with y <= 0 are excluded from the log-log
+    fit, and queries beyond the positive support fall back to the configured
+    fill (`fill_value` follows the same scalar / (below, above) / "edge"
+    convention as :func:`log_linear_interp`). If fewer than two positive points
+    exist it delegates to :func:`log_linear_interp`.
+    """
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    pos = y > 0
+    if pos.sum() < 2:
+        return log_linear_interp(x, y, fill_value=fill_value, name=name, warn=warn)
+
+    xp, yp = x[pos], y[pos]
+    below, above = _resolve_fill(fill_value, y)
+    x_min, x_max = float(x[0]), float(x[-1])
+    xp_lo, xp_hi = float(xp[0]), float(xp[-1])
+    _interp = interp1d(np.log(xp), np.log(yp), kind='linear',
+                       bounds_error=False, fill_value=np.nan)
+
+    def interpolator(x_new):
+        x_new = np.atleast_1d(np.asarray(x_new, dtype=np.float64))
+        if warn:
+            _warn_out_of_range(x_new, x_min, x_max, name)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            out = np.exp(_interp(np.log(x_new)))
+        # below / above the positive log-log support -> configured fills
+        out = np.where(x_new < xp_lo, below, out)
+        out = np.where(x_new > xp_hi, above, out)
+        out = np.where(np.isfinite(out), out, 0.0)
+        return out
+
+    return interpolator
