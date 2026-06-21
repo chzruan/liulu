@@ -21,29 +21,74 @@ xi_file = f"{DATA}/xi-R-cc_LOWZ-13.5-13.7_cos0_z0.25.dat"
 mom_file = f"{DATA}/velmom_LOWZ-13.5-13.7_cc_cos0_z0.25.csv"
 xis_file = f"{DATA}/xi-S024-cc_LOWZ-13.5-13.7_cos0_z0.25.dat"
 
+# ── numerics ─────────────────────────────────────────────────────────
+Y_MAX = 150.0   # LOS integration limit, Mpc/h (StreamingModel default)
+
+
+def extend_table(r, y, r_lo, r_hi, low="edge", high="edge", n_pad=24):
+    """Pad a tabulated (r, y) curve onto [r_lo, r_hi] (log-spaced) so the
+    streaming integral never queries outside the table.
+
+    The fill policy mirrors the library defaults (see the plan.md as-built
+    addendum): ``"edge"`` = constant extrapolation (nearest measured value),
+    or a float for a fixed value. Results are therefore identical to relying
+    on the interpolator's built-in extrapolation; doing it here just makes the
+    extension explicit and keeps the run free of out-of-range warnings.
+    """
+    lo = y[0] if low == "edge" else float(low)
+    hi = y[-1] if high == "edge" else float(high)
+    r_parts, y_parts = [], []
+    if r_lo < r[0]:
+        rp = np.geomspace(r_lo, r[0], n_pad + 1)[:-1]
+        r_parts.append(rp); y_parts.append(np.full_like(rp, lo))
+    r_parts.append(r); y_parts.append(y)
+    if r_hi > r[-1]:
+        rp = np.geomspace(r[-1], r_hi, n_pad + 1)[1:]
+        r_parts.append(rp); y_parts.append(np.full_like(rp, hi))
+    return np.concatenate(r_parts), np.concatenate(y_parts)
+
+
 # ── cosmology ────────────────────────────────────────────────────────
 z = 0.25
 a = 1.0 / (1.0 + z)
 aH = a * Planck15.H(z).value / Planck15.h  # km/s / (Mpc/h)
 print(f"Planck15 at z={z}: aH = {aH:.2f} km/s/(Mpc/h)")
 
-# ── load real-space xi(r) ────────────────────────────────────────────
+# ── load reference xiS multipoles (also sets the s-range we evaluate) ──
+xis_data = np.loadtxt(xis_file, skiprows=1)
+s_ref = xis_data[:, 0]
+xi0_ref, xi2_ref, xi4_ref = xis_data[:, 1], xis_data[:, 2], xis_data[:, 3]
+xi0_err, xi2_err, xi4_err = xis_data[:, 4], xis_data[:, 5], xis_data[:, 6]
+
+# r range the streaming integral probes: r = sqrt(s_perp^2 + y^2), with
+# s_perp <= s_max and |y| in (0, Y_MAX]. Extend tables to span it (+2% margin).
+r_lo = 1e-3
+r_hi = 1.02 * np.sqrt(s_ref.max() ** 2 + Y_MAX ** 2)
+
+# ── load real-space xi(r), extended to the integral's r range ────────
 xi_data = np.loadtxt(xi_file, skiprows=1)
 r_xi, xi_r = xi_data[:, 0], xi_data[:, 1]
+# small r: constant (edge); large r: xi -> 0 (physical large-separation limit)
+r_xi, xi_r = extend_table(r_xi, xi_r, r_lo, r_hi, low="edge", high=0.0)
 xi_real = TabulatedXi(r_xi, xi_r)
 
-# ── load pairwise velocity moments ──────────────────────────────────
+# ── load pairwise velocity moments, extended to the integral's r range ─
 #  columns: r, m10, c20, c02, c12, c30, c40, c04, c22
 mom = np.loadtxt(mom_file, skiprows=1, delimiter=None)
-r_mom = mom[:, 0]
-m10 = mom[:, 1]
-c20 = mom[:, 2]
-c02 = mom[:, 3]
-c12 = mom[:, 4]
-c30 = mom[:, 5]
-c40 = mom[:, 6]
-c04 = mom[:, 7]
-c22 = mom[:, 8]
+r_mom0 = mom[:, 0]   # original (measured) grid
+
+def _ext(col):  # edge-extend a moment column onto the shared extended grid
+    return extend_table(r_mom0, col, r_lo, r_hi, low="edge", high="edge")[1]
+
+r_mom = extend_table(r_mom0, mom[:, 1], r_lo, r_hi)[0]
+m10 = _ext(mom[:, 1])
+c20 = _ext(mom[:, 2])
+c02 = _ext(mom[:, 3])
+c12 = _ext(mom[:, 4])
+c30 = _ext(mom[:, 5])
+c40 = _ext(mom[:, 6])
+c04 = _ext(mom[:, 7])
+c22 = _ext(mom[:, 8])
 
 # Convert raw central moments to the format TabulatedMoments expects
 sigma_r = np.sqrt(c20)
@@ -64,21 +109,15 @@ moments = TabulatedMoments(
     c_22_table=c22,
 )
 
-# ── load reference xiS multipoles ────────────────────────────────────
-xis_data = np.loadtxt(xis_file, skiprows=1)
-s_ref = xis_data[:, 0]
-xi0_ref, xi2_ref, xi4_ref = xis_data[:, 1], xis_data[:, 2], xis_data[:, 3]
-xi0_err, xi2_err, xi4_err = xis_data[:, 4], xis_data[:, 5], xis_data[:, 6]
-
 # ── Gaussian streaming model ────────────────────────────────────────
 print("Computing Gaussian streaming model ...")
-gauss_model = StreamingModel(xi_real, GaussianPDF(moments), aH=aH)
+gauss_model = StreamingModel(xi_real, GaussianPDF(moments), aH=aH, y_max=Y_MAX)
 gauss = gauss_model.multipoles(s_ref, ell_max=4)
 print("  Done.")
 
 # ── Skew-t streaming model ───────────────────────────────────────────
 print("Computing skew-t streaming model ...")
-skewt_model = StreamingModel(xi_real, SkewTPDF(moments), aH=aH)
+skewt_model = StreamingModel(xi_real, SkewTPDF(moments), aH=aH, y_max=Y_MAX)
 skewt = skewt_model.multipoles(s_ref, ell_max=4)
 print("  Done.")
 
