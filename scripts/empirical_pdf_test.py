@@ -1,0 +1,195 @@
+"""Definitive test: replace the skew-t LOS velocity PDF with the EMPIRICALLY
+measured pairwise-velocity PDF and run it through liulu's streaming integral.
+
+Since the streaming model is formally exact given the true pair-conditional
+PDF P(v_los | r_perp, r_par), the gap the empirical PDF closes (relative to
+skew-t) is the part attributable to the skew-t parametric shape; whatever it
+still misses is the genuine >4-moment / framework floor.
+
+Method (LOS = z, periodic box):
+  - for each box, find real-space pairs within a cylinder (r_perp<=RP_MAX,
+    r_par<=RPAR_MAX) via a periodic cKDTree;
+  - r_perp = sqrt(dx^2+dy^2), r_par = |dz|, and the LOS pairwise velocity
+    dvz = (v_iz - v_jz) * sign(dz)  [matches liulu's r_par>=0 convention];
+  - accumulate a 3D histogram H[r_perp, r_par, v]; normalise per (r_perp,r_par)
+    cell to a PDF in v;
+  - wrap it as a VelocityPDF and run StreamingModel; compare xi0/xi2 to the
+    directly-measured multipoles and to the skew-t model.
+No Julia (PairVel) is used here, so no segfault risk.
+"""
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+from scipy.spatial import cKDTree
+from scipy.interpolate import RegularGridInterpolator
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+from halocat import config as C
+from halocat.io import read_halo_hdf5
+from halocat.cosmology import get_cosmology
+from astropy.cosmology import FlatLambdaCDM
+
+from liulu import StreamingModel
+from liulu.physics.base import VelocityPDF
+from liulu.physics.real_space import TabulatedXi
+from liulu.physics.pairwise_velocity import TabulatedMoments
+from liulu.physics.velocity_pdf import SkewTPDF, GaussianPDF
+
+GRAVITY, REDSHIFT, IMODEL = "LCDM", 0.25, 0
+BOXSIZE = C.BOX_SIZE
+DATA = Path("data/measurements/halos_LCDM_imodel0")
+RP_MAX, RPAR_MAX, VMAX = 10.0, 30.0, 3000.0
+DRP, DRPAR, DV = 0.4, 0.5, 15.0
+MOM_KEYS = ("m10", "c20", "c02", "c12", "c30", "c40", "c04", "c22")
+
+
+def load_halos(ib, logM_min):
+    path = f"{C.get_output_dir(GRAVITY, REDSHIFT, IMODEL, ib)}/halo.hdf5"
+    d = read_halo_hdf5(path)
+    sel = np.log10(d[C.MASS_COLUMN]) >= logM_min
+    pos = np.stack([d["x"][sel], d["y"][sel], d["z"][sel]], 1).astype(np.float64)
+    vel = np.stack([d["vx"][sel], d["vy"][sel], d["vz"][sel]], 1).astype(np.float64)
+    return pos, vel
+
+
+def accumulate_hist(pos, vel, H, rp_edges, rpar_edges, v_edges):
+    r3d = np.sqrt(RP_MAX**2 + RPAR_MAX**2)
+    tree = cKDTree(pos, boxsize=BOXSIZE)
+    pairs = tree.query_pairs(r3d, output_type="ndarray")  # (Np,2)
+    i, j = pairs[:, 0], pairs[:, 1]
+    d = pos[i] - pos[j]
+    d -= BOXSIZE * np.round(d / BOXSIZE)           # min image
+    r_perp = np.sqrt(d[:, 0]**2 + d[:, 1]**2)
+    dz = d[:, 2]
+    r_par = np.abs(dz)
+    dvz = (vel[i, 2] - vel[j, 2]) * np.sign(dz)    # LOS pairwise velocity, r_par>=0
+    m = (r_perp < RP_MAX) & (r_par < RPAR_MAX) & (np.abs(dvz) < VMAX)
+    Hb, _ = np.histogramdd(
+        np.column_stack([r_perp[m], r_par[m], dvz[m]]),
+        bins=(rp_edges, rpar_edges, v_edges))
+    H += Hb
+    return int(m.sum())
+
+
+class EmpiricalPDF(VelocityPDF):
+    """LOS pairwise-velocity PDF from a measured 3D histogram, P(v|r_perp,r_par)."""
+
+    def __init__(self, H, rp_c, rpar_c, v_c, dv):
+        norm = H.sum(axis=2, keepdims=True) * dv
+        P = np.where(norm > 0, H / np.where(norm > 0, norm, 1.0), 0.0)
+        self._rgi = RegularGridInterpolator(
+            (rp_c, rpar_c, v_c), P, method="linear",
+            bounds_error=False, fill_value=0.0)
+
+    def __call__(self, v_los, r_perp, r_par):
+        v_los, r_perp, r_par = np.broadcast_arrays(
+            np.asarray(v_los, float), np.asarray(r_perp, float), np.asarray(r_par, float))
+        pts = np.column_stack([r_perp.ravel(), r_par.ravel(), v_los.ravel()])
+        return self._rgi(pts).reshape(v_los.shape)
+
+
+def build_skewt_and_xi(aH, y_max):
+    R = np.loadtxt(DATA / "xi_R.dat"); r_c, xiR = R[:, 0], R[:, 1]
+    M = np.loadtxt(DATA / "velmom.csv"); mom = {k: M[:, i + 1] for i, k in enumerate(MOM_KEYS)}
+    v = np.isfinite(xiR) & (xiR > -1) & (mom["c20"] > 0) & (mom["c02"] > 0)
+    rv = r_c[v]
+    r_hi = 1.02 * np.sqrt(RP_MAX**2 + y_max**2)
+
+    def ext(r, y, lo, hi, n=24, rl=1e-3):
+        a = y[0] if lo == "edge" else lo; b = y[-1] if hi == "edge" else hi
+        rp = np.geomspace(rl, r[0], n + 1)[:-1]; rq = np.geomspace(r[-1], r_hi, n + 1)[1:]
+        return np.concatenate([rp, r, rq]), np.concatenate([np.full_like(rp, a), y, np.full_like(rq, b)])
+
+    rxe, xe = ext(rv, xiR[v], "edge", 0.0)
+    xi_real = TabulatedXi(rxe, xe)
+    E = lambda c: ext(rv, c[v], "edge", "edge")[1]
+    rme = ext(rv, mom["c20"][v], "edge", "edge")[0]
+    import warnings; warnings.simplefilter("ignore")
+    mm = TabulatedMoments(r_table=rme, v_r=E(mom["m10"]),
+                          sigma_r=np.sqrt(E(mom["c20"])), sigma_t=np.sqrt(E(mom["c02"])),
+                          gamma_r=E(mom["c30"]) / E(mom["c20"])**1.5,
+                          kappa_r=E(mom["c40"]) / E(mom["c20"])**2 - 3,
+                          kappa_t=E(mom["c04"]) / E(mom["c02"])**2 - 3,
+                          c_12_table=E(mom["c12"]), c_22_table=E(mom["c22"]))
+    return xi_real, mm
+
+
+def main(n_boxes, logM_min):
+    th = get_cosmology(GRAVITY, IMODEL); Om0, h = float(th["Omega_m"]), float(th["h"])
+    aH = (1 / (1 + REDSHIFT)) * FlatLambdaCDM(H0=100 * h, Om0=Om0).H(REDSHIFT).value / h
+    y_max = RPAR_MAX
+
+    rp_edges = np.arange(0, RP_MAX + 1e-9, DRP)
+    rpar_edges = np.arange(0, RPAR_MAX + 1e-9, DRPAR)
+    v_edges = np.arange(-VMAX, VMAX + 1e-9, DV)
+    rp_c = 0.5 * (rp_edges[:-1] + rp_edges[1:])
+    rpar_c = 0.5 * (rpar_edges[:-1] + rpar_edges[1:])
+    v_c = 0.5 * (v_edges[:-1] + v_edges[1:])
+
+    cache = DATA / "empirical_pdf_hist.npz"
+    if cache.is_file():
+        z = np.load(cache); H = z["H"]
+        print(f"loaded cached histogram ({int(H.sum()):,} pairs)")
+    else:
+        H = np.zeros((len(rp_c), len(rpar_c), len(v_c)))
+        for ib in range(1, n_boxes + 1):
+            pos, vel = load_halos(ib, logM_min)
+            npairs = accumulate_hist(pos, vel, H, rp_edges, rpar_edges, v_edges)
+            print(f"  box {ib}: N={len(pos):,}  pairs(in cyl)={npairs:,}", flush=True)
+        np.savez(cache, H=H, rp_c=rp_c, rpar_c=rpar_c, v_c=v_c)
+    print(f"total pairs in cylinder = {int(H.sum()):,}")
+
+    emp = EmpiricalPDF(H, rp_c, rpar_c, v_c, DV)
+    xi_real, mm = build_skewt_and_xi(aH, y_max)
+
+    S = np.loadtxt(DATA / "xi_S024.dat")
+    s_c, x0m, x2m, e0m, e2m = S[:, 0], S[:, 1], S[:, 2], S[:, 4], S[:, 5]
+    keep = s_c <= 6.5   # stay interior to the r_perp<RP_MAX cylinder
+    s_c, x0m, x2m, e0m, e2m = s_c[keep], x0m[keep], x2m[keep], e0m[keep], e2m[keep]
+
+    mp_emp = StreamingModel(xi_real, emp, aH=aH, y_max=y_max, n_y=600).multipoles(s_c, ell_max=4)
+    mp_st = StreamingModel(xi_real, SkewTPDF(mm), aH=aH, y_max=y_max, n_y=600).multipoles(s_c, ell_max=4)
+    mp_g = StreamingModel(xi_real, GaussianPDF(mm), aH=aH, y_max=y_max, n_y=600).multipoles(s_c, ell_max=4)
+
+    print(f"\naH={aH:.3f}  y_max={y_max}  (empirical PDF: r_perp<{RP_MAX}, r_par<{RPAR_MAX} Mpc/h)")
+    print(f"\n{'s':>6} | {'xi0_meas':>9} {'emp':>9} {'skewt':>9} | {'xi2_meas':>9} {'emp':>9} {'skewt':>9} {'gauss':>9}")
+    for i in range(len(s_c)):
+        print(f"{s_c[i]:6.2f} | {x0m[i]:9.4f} {mp_emp[0][i]:9.4f} {mp_st[0][i]:9.4f} "
+              f"| {x2m[i]:9.4f} {mp_emp[2][i]:9.4f} {mp_st[2][i]:9.4f} {mp_g[2][i]:9.4f}")
+
+    # quantify in the dip
+    dip = (s_c >= 3.0) & (s_c <= 5.5)
+    def medfrac(pred, meas):
+        return np.nanmedian(np.abs((pred - meas) / np.where(np.abs(meas) > 0, meas, np.nan))[dip])
+    print(f"\nDip (3-5.5 Mpc/h) median |frac resid|:")
+    print(f"  xi0: emp={medfrac(mp_emp[0],x0m):.1%}  skewt={medfrac(mp_st[0],x0m):.1%}")
+    print(f"  xi2: emp={medfrac(mp_emp[2],x2m):.1%}  skewt={medfrac(mp_st[2],x2m):.1%}  gauss={medfrac(mp_g[2],x2m):.1%}")
+
+    # plot
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+    for ax, ell, xm, em in [(axes[0], 0, x0m, e0m), (axes[1], 2, x2m, e2m)]:
+        ax.errorbar(s_c, s_c**2 * xm, yerr=s_c**2 * em, fmt="o", ms=4, capsize=2,
+                    color="k", label="Measured", zorder=4)
+        ax.plot(s_c, s_c**2 * mp_emp[ell], "-", lw=2, color="C2", label="Empirical PDF")
+        ax.plot(s_c, s_c**2 * mp_st[ell], "--", lw=2, color="C3", label="Skew-t")
+        if ell == 2:
+            ax.plot(s_c, s_c**2 * mp_g[ell], ":", lw=1.5, color="C1", label="Gaussian")
+        ax.set_xlabel(r"$s$ [Mpc/$h$]"); ax.set_ylabel(rf"$s^2\xi_{{{ell}}}$")
+        ax.set_title(rf"$\ell={ell}$"); ax.legend()
+    fig.suptitle("Empirical-PDF streaming model vs measurement (LCDM halos, dip region)")
+    fig.tight_layout(); fig.savefig("plots/empirical_pdf_test.pdf", bbox_inches="tight")
+    print("\nSaved plots/empirical_pdf_test.pdf")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--n_boxes", type=int, default=10)
+    ap.add_argument("--logM_min", type=float, default=13.0)
+    a = ap.parse_args()
+    main(a.n_boxes, a.logM_min)
