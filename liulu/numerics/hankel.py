@@ -34,7 +34,7 @@ def pk_to_xi(k, pk, r):
         # j_0(x) = sin(x)/x, handle x->0 limit
         j0 = np.where(kr > 1e-10, np.sin(kr) / kr, 1.0)
         integrand = pk * k**2 * j0
-        xi[i] = np.trapz(integrand, k) / (2.0 * np.pi**2)
+        xi[i] = np.trapezoid(integrand, k) / (2.0 * np.pi**2)
 
     return xi
 
@@ -63,6 +63,6 @@ def xi_to_pk(r, xi, k):
         kr = ki * r
         j0 = np.where(kr > 1e-10, np.sin(kr) / kr, 1.0)
         integrand = xi * r**2 * j0
-        pk[i] = 4.0 * np.pi * np.trapz(integrand, r)
+        pk[i] = 4.0 * np.pi * np.trapezoid(integrand, r)
 
     return pk
