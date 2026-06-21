@@ -38,7 +38,7 @@ from halocat.cosmology import get_cosmology
 from liulu import StreamingModel
 from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
-from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF
+from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF, NIGPDF
 
 GRAVITY = "LCDM"
 REDSHIFT = 0.25
@@ -126,7 +126,7 @@ def extend_table(r, y, r_lo, r_hi, low="edge", high="edge", n_pad=24):
 
 # ── driver ───────────────────────────────────────────────────────────
 
-def main(n_boxes, logM_min, outdir):
+def main(box_ids, logM_min, outdir, measure_only=False):
     outdir = Path(outdir); outdir.mkdir(parents=True, exist_ok=True)
     Path("plots").mkdir(exist_ok=True)
 
@@ -144,13 +144,14 @@ def main(n_boxes, logM_min, outdir):
     r_c, s_c = geo_centres(r_edges), geo_centres(s_edges)
 
     xiR, xiS, moms, ns = [], [], [], []
-    for ib in range(1, n_boxes + 1):
+    for ib in box_ids:
         cache = outdir / f"box_{ib}.npz"
         if cache.is_file():
+            if measure_only:
+                continue                          # already done; nothing to do
             z = np.load(cache, allow_pickle=True)
             xiR.append(z["xiR"]); xiS.append(z["xiS"]); ns.append(int(z["n"]))
             moms.append({k: z[f"mom_{k}"] for k in ("npairs",) + MOM_KEYS})
-            print(f"  box {ib}/{n_boxes}: cached (N={int(z['n']):,})", flush=True)
             continue
         t0 = time.time()
         pos, vel = load_halos(ib, logM_min)
@@ -160,9 +161,24 @@ def main(n_boxes, logM_min, outdir):
         mom = compute_moments(pos, vel, r_edges, BOXSIZE)
         np.savez(cache, xiR=xr, xiS=xs, n=len(pos),
                  **{f"mom_{k}": np.asarray(mom[k]) for k in ("npairs",) + MOM_KEYS})
+        print(f"  box {ib}: N={len(pos):,}  ({time.time()-t0:.1f}s)", flush=True)
+        if measure_only:
+            continue
         xiR.append(xr); xiS.append(xs); ns.append(len(pos)); moms.append(mom)
-        print(f"  box {ib}/{n_boxes}: N={len(pos):,}  ({time.time()-t0:.1f}s)", flush=True)
 
+    if measure_only:
+        print(f"measure_only: boxes {box_ids[0]}-{box_ids[-1]} done.")
+        return
+
+    # load any boxes not computed in this process (e.g. filled by parallel shards)
+    if len(xiR) < len(box_ids):
+        xiR, xiS, moms, ns = [], [], [], []
+        for ib in box_ids:
+            z = np.load(outdir / f"box_{ib}.npz", allow_pickle=True)
+            xiR.append(z["xiR"]); xiS.append(z["xiS"]); ns.append(int(z["n"]))
+            moms.append({k: z[f"mom_{k}"] for k in ("npairs",) + MOM_KEYS})
+
+    n_boxes = len(box_ids)
     xiR = np.stack(xiR); xiS = np.stack(xiS)  # (B,nr), (B,3,ns)
     xiR_avg, xiR_err = xiR.mean(0), xiR.std(0, ddof=1) / np.sqrt(n_boxes)
     xiS_avg, xiS_err = xiS.mean(0), xiS.std(0, ddof=1) / np.sqrt(n_boxes)
@@ -192,9 +208,12 @@ def main(n_boxes, logM_min, outdir):
             kappa_t=ext(mom_avg["c04"]) / ext(c02) ** 2 - 3.0,
             c_12_table=ext(mom_avg["c12"]), c_22_table=ext(mom_avg["c22"]))
 
-    print("Running streaming model (Gaussian + skew-t) ...")
+    print("Running streaming model (Gaussian + skew-t + NIG/GH) ...")
+    import warnings
+    warnings.simplefilter("ignore")
     gauss = StreamingModel(xi_real, GaussianPDF(moments), aH=aH, y_max=Y_MAX).multipoles(s_c, ell_max=4)
     skewt = StreamingModel(xi_real, SkewTPDF(moments), aH=aH, y_max=Y_MAX).multipoles(s_c, ell_max=4)
+    nig = StreamingModel(xi_real, NIGPDF(moments), aH=aH, y_max=Y_MAX).multipoles(s_c, ell_max=4)
 
     # ── save ────────────────────────────────────────────────────────
     np.savetxt(outdir / "xi_R.dat", np.column_stack([r_c, xiR_avg, xiR_err]),
@@ -206,17 +225,22 @@ def main(n_boxes, logM_min, outdir):
                np.column_stack([s_c, *xiS_avg, *xiS_err]),
                header="s/(Mpc/h)  xiS0 xiS2 xiS4  xiS0_err xiS2_err xiS4_err")
 
-    # ── residual summary ────────────────────────────────────────────
-    print("\n=== Predicted vs measured redshift-space multipoles ===")
-    for idx, ell in [(0, 0), (1, 2)]:
-        meas, err = xiS_avg[idx], xiS_err[idx]
-        for tag, pred in [("Gauss", gauss[ell]), ("SkewT", skewt[ell])]:
+    # ── residual summary (scale-resolved) ───────────────────────────
+    print(f"\n=== Pred vs measured multipoles (log10M>={logM_min}, "
+          f"median |frac.resid| by s-range) ===")
+    regions = {"full(1-50)": s_c > 0, "dip(3-5.5)": (s_c >= 3) & (s_c <= 5.5),
+               "large(>10)": s_c > 10}
+    preds = {"Gauss": gauss, "SkewT": skewt, "NIG(GH)": nig}
+    for ell in (0, 2):
+        idx = ELLS.index(ell)
+        meas = xiS_avg[idx]
+        print(f"  xi_{ell}:")
+        for tag, pr in preds.items():
             with np.errstate(invalid="ignore", divide="ignore"):
-                pull = (pred - meas) / np.where(err > 0, err, np.nan)
-            m = np.isfinite(pull)
-            chi2 = np.nansum(pull[m] ** 2); ndof = m.sum()
-            print(f"  xi_{ell} {tag}: chi2/ndof = {chi2:.1f}/{ndof} = {chi2/ndof:.2f}  "
-                  f"| median |frac.resid| = {np.nanmedian(np.abs((pred-meas)/np.where(np.abs(meas)>0,meas,np.nan))):.1%}")
+                fr = np.abs((pr[ell] - meas) / np.where(np.abs(meas) > 0, meas, np.nan))
+            cells = "  ".join(f"{name}={np.nanmedian(fr[msk]):5.1%}"
+                              for name, msk in regions.items())
+            print(f"    {tag:8s} {cells}")
 
     # ── plot ────────────────────────────────────────────────────────
     fig, axes = plt.subplots(1, 3, figsize=(16, 5))
@@ -224,8 +248,9 @@ def main(n_boxes, logM_min, outdir):
         idx = ELLS.index(ell)
         ax.errorbar(s_c, s_c**2 * xiS_avg[idx], yerr=s_c**2 * xiS_err[idx],
                     fmt="o", ms=4, capsize=2, color="C0", label="Measured (halos)", zorder=3)
-        ax.plot(s_c, s_c**2 * gauss[ell], "--", lw=2, color="C1", label="Gaussian SM")
-        ax.plot(s_c, s_c**2 * skewt[ell], "-", lw=2, color="C3", label="Skew-t SM")
+        ax.plot(s_c, s_c**2 * gauss[ell], ":", lw=1.5, color="C1", label="Gaussian SM")
+        ax.plot(s_c, s_c**2 * skewt[ell], "--", lw=2, color="C3", label="Skew-t SM")
+        ax.plot(s_c, s_c**2 * nig[ell], "-", lw=2, color="C2", label="NIG/GH SM")
         ax.set_xscale("log"); ax.axhline(0, color="k", lw=0.5, alpha=0.3)
         ax.set_xlabel(r"$s$ [Mpc/$h$]"); ax.set_ylabel(rf"$s^2\xi_{{{ell}}}(s)$")
         ax.set_title(rf"$\ell={ell}$");
@@ -233,14 +258,29 @@ def main(n_boxes, logM_min, outdir):
     fig.suptitle(f"liulu streaming model vs LCDM halos "
                  f"(log10M>={logM_min}, z={REDSHIFT}, {n_boxes} boxes)", fontsize=13)
     fig.tight_layout()
-    fig.savefig("plots/streaming_vs_halos.pdf", bbox_inches="tight")
-    print(f"\nSaved -> {outdir}/ and plots/streaming_vs_halos.pdf")
+    tag = f"M{logM_min:.1f}".replace(".", "p")
+    plot_path = f"plots/streaming_vs_halos_{tag}.pdf"
+    fig.savefig(plot_path, bbox_inches="tight")
+    print(f"\nSaved -> {outdir}/ and {plot_path}")
+
+
+def parse_boxes(spec, n_boxes):
+    """'1-100' or '11-20' or '1,2,3' -> list of ints; else range(1, n_boxes+1)."""
+    if not spec:
+        return list(range(1, n_boxes + 1))
+    if "-" in spec:
+        lo, hi = spec.split("-"); return list(range(int(lo), int(hi) + 1))
+    return [int(x) for x in spec.split(",")]
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--n_boxes", type=int, default=10)
+    ap.add_argument("--boxes", default=None,
+                    help="box range 'lo-hi' or list 'a,b,c' (overrides --n_boxes)")
+    ap.add_argument("--measure_only", action="store_true",
+                    help="only fill per-box caches (for parallel sharding); no aggregation")
     ap.add_argument("--logM_min", type=float, default=13.0)
     ap.add_argument("--outdir", default="data/measurements/halos_LCDM_imodel0")
     a = ap.parse_args()
-    main(a.n_boxes, a.logM_min, a.outdir)
+    main(parse_boxes(a.boxes, a.n_boxes), a.logM_min, a.outdir, measure_only=a.measure_only)
