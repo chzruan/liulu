@@ -1,0 +1,5 @@
+# Documentation toolchain (already present in the cosemu env).
+# Build:  micromamba run -n cosemu mkdocs serve   (or: mkdocs build)
+mkdocs>=1.6
+mkdocs-material>=9.5
+mkdocstrings[python]>=0.25

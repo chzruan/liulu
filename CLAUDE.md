@@ -10,6 +10,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The canonical spec — scientific scope, interfaces, formulae, and module layout — lives in `plan.md`. Every equation there is authoritative: implement as written, ask before rearranging.
 
+User-facing documentation lives under `docs/` as a MkDocs site (build with `micromamba run -n cosemu mkdocs serve`); `docs/ai.md` is a dense rule-oriented map for agents and `llms.txt` (repo root) is the AI index. Keep docstrings current — the API reference is generated from them by `mkdocstrings`.
+
 ## Environment
 
 Always prefix Python / pip with `micromamba run -n cosemu` (e.g. `micromamba run -n cosemu python3 -m pytest`). The package is installed editable into that env.

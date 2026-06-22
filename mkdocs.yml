@@ -1,0 +1,94 @@
+site_name: liulu
+site_description: Streaming model of redshift-space distortions (Scoccimarro 2004; Reid & White 2011)
+docs_dir: docs
+repo_url: https://github.com/chzruan/liulu
+edit_uri: ""
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - toc.follow
+    - content.code.copy
+    - content.code.annotate
+    - search.suggest
+    - search.highlight
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - footnotes
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.arithmatex:
+      generic: true
+
+extra_javascript:
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
+          options:
+            docstring_style: numpy
+            show_root_heading: true
+            show_source: true
+            show_signature_annotations: true
+            separate_signature: true
+            members_order: source
+            heading_level: 2
+
+nav:
+  - Home: index.md
+  - Installation: installation.md
+  - Concepts:
+      - Architecture: concepts/architecture.md
+      - The streaming model: concepts/streaming-model.md
+      - Velocity PDFs: concepts/velocity-pdfs.md
+      - Conventions: concepts/conventions.md
+  - User guide:
+      - Quickstart: guide/quickstart.md
+      - Inputs & interpolation: guide/inputs.md
+  - Validation: validation.md
+  - API reference:
+      - Overview: api/index.md
+      - StreamingModel: api/model.md
+      - Physics: api/physics.md
+      - Numerics: api/numerics.md
+      - I/O: api/io.md
+  - For AI agents: ai.md
+
+not_in_nav: |
+  streaming_model_report.pdf
+
+exclude_docs: |
+  *.tex
+  *.aux
+  *.log
+  *.out
+  *.toc
+  *.synctex.gz

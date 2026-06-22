@@ -29,3 +29,6 @@ docs/*.pdf
 data/measurements/
 old/
 resume.md
+
+# MkDocs build output
+site/
