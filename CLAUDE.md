@@ -12,6 +12,8 @@ The canonical spec — scientific scope, interfaces, formulae, and module layout
 
 User-facing documentation lives under `docs/` as a MkDocs site (build with `micromamba run -n cosemu mkdocs serve`); `docs/ai.md` is a dense rule-oriented map for agents and `llms.txt` (repo root) is the AI index. Keep docstrings current — the API reference is generated from them by `mkdocstrings`.
 
+**Docs sync (two locations).** The published site at https://chzruan.github.io/liulu/ is served from a *vendored copy* in the separate Pages repo `/cosma8/data/dp203/dc-ruan1/chzruan.github.io/liulu/` — its own `mkdocs.yml`, a copy of `docs/` (markdown + `img/`, no LaTeX report), and a vendored copy of the `liulu/` package source (needed because `mkdocstrings` builds the API reference via griffe static analysis). When you change docs or public docstrings here, mirror the change into that `chzruan.github.io/liulu/` copy (re-copy `docs/` and re-`rsync` the package `.py` tree), then commit+push there — a push to `master` triggers the `deplot-docs.yml` Action that rebuilds and deploys. The Pages repo `.gitignore`s `liulu/site/`; pushing workflow changes needs a `workflow`-scoped token.
+
 ## Environment
 
 Always prefix Python / pip with `micromamba run -n cosemu` (e.g. `micromamba run -n cosemu python3 -m pytest`). The package is installed editable into that env.
