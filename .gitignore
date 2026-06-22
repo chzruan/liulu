@@ -24,3 +24,8 @@ docs/*.aux
 docs/*.log
 docs/*.out
 docs/*.pdf
+
+# Local data products (backed up separately), predecessor code, scratch
+data/measurements/
+old/
+resume.md
