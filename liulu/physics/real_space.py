@@ -23,9 +23,16 @@ class TabulatedXi(RealSpaceCorrelation):
     interpolator : callable, optional
         Interpolation factory with signature (r, xi) -> callable.
         Defaults to log-linear scipy interpolation.
+    tail : {"zero", "power"}, optional
+        Large-r extrapolation above the last tabulated point (ignored when a
+        custom ``interpolator`` is given). ``"zero"`` (default) sets
+        ``xi -> 0``; ``"power"`` continues the power law of the last few points.
+        A short table fed straight to the streaming model should use
+        ``tail="power"``: the integral probes r well beyond the table, and a
+        hard ``xi -> 0`` truncation biases the large-separation quadrupole.
     """
 
-    def __init__(self, r_table, xi_table, interpolator=None):
+    def __init__(self, r_table, xi_table, interpolator=None, tail="zero"):
         self._r = np.asarray(r_table, dtype=np.float64)
         self._xi = np.asarray(xi_table, dtype=np.float64)
 
@@ -37,10 +44,12 @@ class TabulatedXi(RealSpaceCorrelation):
             # ~power-law, so log-log is near-exact and avoids the convex
             # overestimate of log-linear (which biased the model monopole ~1.4%
             # high). Constant (edge) extrapolation below r_min keeps clustering
-            # on small scales; xi -> 0 above r_max. log-log falls back to
-            # log-linear where xi is non-positive.
+            # on small scales; above r_max, xi -> 0 (tail="zero") or a power-law
+            # continuation (tail="power"). log-log falls back to log-linear
+            # where xi is non-positive.
+            high = "power" if tail == "power" else 0.0
             self._interp = loglog_interp(
-                self._r, self._xi, fill_value=("edge", 0.0),
+                self._r, self._xi, fill_value=("edge", high),
                 name="TabulatedXi xi(r)")
 
     def __call__(self, r):

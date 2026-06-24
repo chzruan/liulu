@@ -12,9 +12,13 @@ queries outside the tabulated range. It may be:
   minimum and above the maximum abscissa;
 
 where each side may be the string ``"edge"`` to request **constant
-extrapolation** (the nearest tabulated value). When a query falls outside the
-table a ``RuntimeWarning`` is emitted once (stable message, so it does not spam
-the streaming integral), unless ``warn=False``.
+extrapolation** (the nearest tabulated value). For :func:`loglog_interp` the
+*above* side additionally accepts ``"power"``, which continues the power law
+defined by the last few tabulated points (the natural extension of a falling
+``xi(r)``; avoids the large-separation bias that a hard ``xi -> 0`` truncation
+introduces in the streaming integral). When a query falls outside the table a
+``RuntimeWarning`` is emitted once (stable message, so it does not spam the
+streaming integral), unless ``warn=False``.
 """
 
 import warnings
@@ -155,7 +159,16 @@ def loglog_interp(x, y, fill_value=0.0, name="table", warn=True):
         return log_linear_interp(x, y, fill_value=fill_value, name=name, warn=warn)
 
     xp, yp = x[pos], y[pos]
-    below, above = _resolve_fill(fill_value, y)
+    below_spec, above_spec = (fill_value if isinstance(fill_value, tuple)
+                              else (fill_value, fill_value))
+    power_tail = isinstance(above_spec, str) and above_spec.lower() == "power"
+    below = float(y[0]) if isinstance(below_spec, str) else float(below_spec)
+    if power_tail:
+        # continue the power law of the last (up to 4) positive points
+        k = min(4, xp.size)
+        slope, intercept = np.polyfit(np.log(xp[-k:]), np.log(yp[-k:]), 1)
+    else:
+        above = float(y[-1]) if isinstance(above_spec, str) else float(above_spec)
     x_min, x_max = float(x[0]), float(x[-1])
     xp_lo, xp_hi = float(xp[0]), float(xp[-1])
     _interp = interp1d(np.log(xp), np.log(yp), kind='linear',
@@ -167,9 +180,13 @@ def loglog_interp(x, y, fill_value=0.0, name="table", warn=True):
             _warn_out_of_range(x_new, x_min, x_max, name)
         with np.errstate(divide='ignore', invalid='ignore'):
             out = np.exp(_interp(np.log(x_new)))
-        # below / above the positive log-log support -> configured fills
-        out = np.where(x_new < xp_lo, below, out)
-        out = np.where(x_new > xp_hi, above, out)
+            # below / above the positive log-log support -> configured fills
+            out = np.where(x_new < xp_lo, below, out)
+            if power_tail:
+                tail = np.exp(intercept + slope * np.log(x_new))
+                out = np.where(x_new > xp_hi, tail, out)
+            else:
+                out = np.where(x_new > xp_hi, above, out)
         out = np.where(np.isfinite(out), out, 0.0)
         return out
 

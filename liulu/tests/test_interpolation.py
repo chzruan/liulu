@@ -132,3 +132,27 @@ class TestLogLogInterp:
         r = np.array([1.0, 2.0, 5.0, 10.0]); xi = np.array([5.0, 2.0, -0.1, 0.05])
         f = loglog_interp(r, xi, fill_value=("edge", 0.0), warn=False)
         assert np.all(np.isfinite(f(np.array([1.5, 3.0, 8.0]))))   # robust to xi<=0
+
+    def test_power_tail_continues_power_law(self):
+        # a pure power law extrapolated above r_max stays exact with tail="power"
+        r = np.geomspace(1.0, 10.0, 8)
+        xi = 3.0 * r ** -1.8
+        f = loglog_interp(r, xi, fill_value=("edge", "power"), warn=False)
+        rq = np.array([20.0, 50.0, 130.0])             # all above r_max=10
+        np.testing.assert_allclose(f(rq), 3.0 * rq ** -1.8, rtol=1e-6)
+        # contrast: zero-tail drops to 0 there
+        fz = loglog_interp(r, xi, fill_value=("edge", 0.0), warn=False)
+        assert fz(50.0)[0] == pytest.approx(0.0)
+
+
+class TestTabulatedXiPowerTail:
+    """TabulatedXi(tail='power') exposes the power-law large-r continuation."""
+
+    def test_tail_power_vs_zero(self):
+        r = np.geomspace(1.0, 10.0, 8); xi = 3.0 * r ** -1.8
+        xi_pow = TabulatedXi(r, xi, tail="power")
+        xi_zero = TabulatedXi(r, xi)                    # default tail="zero"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            assert xi_pow(np.array([50.0]))[0] == pytest.approx(3.0 * 50.0 ** -1.8, rel=1e-6)
+            assert xi_zero(np.array([50.0]))[0] == pytest.approx(0.0)

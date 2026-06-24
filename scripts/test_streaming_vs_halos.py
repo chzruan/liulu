@@ -111,8 +111,29 @@ def weighted_mean_moments(moments_list):
 
 
 def extend_table(r, y, r_lo, r_hi, low="edge", high="edge", n_pad=24):
+    """Extend a tabulated r-function onto [r_lo, r_hi] for the streaming integral.
+
+    The integral probes r = sqrt(s_perp^2 + y^2) out to ~sqrt(s_max^2 + y_max^2)
+    (~130 Mpc/h), far beyond the measured r (~54 Mpc/h), so the large-r
+    extension matters for the largest-s multipoles -- a naive xi -> 0 truncation
+    plus a frozen (still-rising) velocity dispersion left xi_2 ~3% / 3 sigma high
+    at s ~ 45 Mpc/h. The physical tails below remove that drift.
+
+    Parameters
+    ----------
+    low : {'edge'} or float
+        Constant fill below r[0] (edge value or a fixed number).
+    high : {'edge', 'zero', 'power', 'rise'} or float
+        Tail above r[-1]:
+          'edge'  - hold the last value (mean infall, shape moments);
+          'zero'  - drop to 0;
+          'power' - power-law (log-log) tail fit to the last points -- for
+                    xi(r), which is a clean falling power law at large r;
+          'rise'  - linear-in-r continuation of the last-points slope, clamped
+                    to be >= the edge value -- for the velocity *variances*
+                    sigma_r^2, sigma_t^2, which are still rising at r_max.
+    """
     lo = y[0] if low == "edge" else float(low)
-    hi = y[-1] if high == "edge" else float(high)
     rr, yy = [], []
     if r_lo < r[0]:
         rp = np.geomspace(r_lo, r[0], n_pad + 1)[:-1]
@@ -120,7 +141,24 @@ def extend_table(r, y, r_lo, r_hi, low="edge", high="edge", n_pad=24):
     rr.append(r); yy.append(y)
     if r_hi > r[-1]:
         rp = np.geomspace(r[-1], r_hi, n_pad + 1)[1:]
-        rr.append(rp); yy.append(np.full_like(rp, hi))
+        if high == "edge":
+            yp = np.full_like(rp, y[-1])
+        elif high == "power":
+            pos = y > 0
+            if pos[-4:].all():
+                sl = np.polyfit(np.log(r[-4:]), np.log(y[-4:]), 1)
+                yp = np.exp(sl[1]) * rp ** sl[0]
+            elif pos[-2:].all():
+                sl = np.polyfit(np.log(r[-2:]), np.log(y[-2:]), 1)
+                yp = np.exp(sl[1]) * rp ** sl[0]
+            else:                                   # not power-law-like: edge>=0
+                yp = np.full_like(rp, max(y[-1], 0.0))
+        elif high == "rise":
+            sl = np.polyfit(r[-4:], y[-4:], 1)
+            yp = np.maximum(sl[0] * rp + sl[1], y[-1])
+        else:
+            yp = np.full_like(rp, float(high))
+        rr.append(rp); yy.append(yp)
     return np.concatenate(rr), np.concatenate(yy)
 
 
@@ -192,20 +230,30 @@ def main(box_ids, logM_min, outdir, measure_only=False):
     rv = r_c[valid]
     r_lo, r_hi = 1e-3, 1.02 * np.sqrt(s_c.max() ** 2 + Y_MAX ** 2)
 
-    rxi_e, xi_e = extend_table(rv, xiR_avg[valid], r_lo, r_hi, low="edge", high=0.0)
+    # xi(r): power-law tail (it is a clean falling power law at r_max, ~r^-2.8);
+    # zero-truncation here left the largest-s xi_2 biased.
+    rxi_e, xi_e = extend_table(rv, xiR_avg[valid], r_lo, r_hi, low="edge", high="power")
     xi_real = TabulatedXi(rxi_e, xi_e)
 
-    def ext(col):
-        return extend_table(rv, col[valid], r_lo, r_hi, low="edge", high="edge")[1]
-    rmom_e = extend_table(rv, c20[valid], r_lo, r_hi)[0]
+    # Dispersions sigma_r^2, sigma_t^2 are still rising at r_max -> continue the
+    # rise for sigma rather than freezing it (a frozen sigma under-disperses at
+    # large r and made xi_2 too negative). The *dimensionless* shape moments
+    # (gamma, kappa) are held frozen at their r_max value: they are normalised by
+    # the EDGE-extended variance, not the rising one, so the rising sigma does not
+    # spuriously deform the skew/kurtosis. Mean infall is held at its edge value.
+    def ext(col, high="edge"):
+        return extend_table(rv, col[valid], r_lo, r_hi, low="edge", high=high)[1]
+    rmom_e = extend_table(rv, c20[valid], r_lo, r_hi, high="rise")[0]
+    c20s, c02s = ext(c20, "rise"), ext(c02, "rise")   # for sigma_r, sigma_t
+    c20n, c02n = ext(c20, "edge"), ext(c02, "edge")   # for shape normalisation
     with np.errstate(invalid="ignore", divide="ignore"):
         moments = TabulatedMoments(
             r_table=rmom_e,
             v_r=ext(mom_avg["m10"]),
-            sigma_r=np.sqrt(ext(c20)), sigma_t=np.sqrt(ext(c02)),
-            gamma_r=ext(mom_avg["c30"]) / ext(c20) ** 1.5,
-            kappa_r=ext(mom_avg["c40"]) / ext(c20) ** 2 - 3.0,
-            kappa_t=ext(mom_avg["c04"]) / ext(c02) ** 2 - 3.0,
+            sigma_r=np.sqrt(c20s), sigma_t=np.sqrt(c02s),
+            gamma_r=ext(mom_avg["c30"]) / c20n ** 1.5,
+            kappa_r=ext(mom_avg["c40"]) / c20n ** 2 - 3.0,
+            kappa_t=ext(mom_avg["c04"]) / c02n ** 2 - 3.0,
             c_12_table=ext(mom_avg["c12"]), c_22_table=ext(mom_avg["c22"]))
 
     print("Running streaming model (Gaussian + skew-t + NIG/GH) ...")
