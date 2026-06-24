@@ -11,6 +11,10 @@ arrays. See [Architecture](../concepts/architecture.md).
 
 ::: liulu.numerics.interpolation.log_spline_interp
 
+## Extrapolation
+
+::: liulu.numerics.extrapolation.extend_table
+
 ## Hankel transforms
 
 ::: liulu.numerics.hankel.pk_to_xi
