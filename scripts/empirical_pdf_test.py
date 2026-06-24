@@ -40,6 +40,7 @@ from liulu.physics.base import VelocityPDF
 from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
 from liulu.physics.velocity_pdf import SkewTPDF, GaussianPDF
+from liulu.numerics.extrapolation import extend_table
 
 GRAVITY, REDSHIFT, IMODEL = "LCDM", 0.25, 0
 BOXSIZE = C.BOX_SIZE
@@ -99,24 +100,22 @@ def build_skewt_and_xi(aH, y_max):
     M = np.loadtxt(DATA / "velmom.csv"); mom = {k: M[:, i + 1] for i, k in enumerate(MOM_KEYS)}
     v = np.isfinite(xiR) & (xiR > -1) & (mom["c20"] > 0) & (mom["c02"] > 0)
     rv = r_c[v]
-    r_hi = 1.02 * np.sqrt(RP_MAX**2 + y_max**2)
+    r_lo, r_hi = 1e-3, 1.02 * np.sqrt(RP_MAX**2 + y_max**2)
 
-    def ext(r, y, lo, hi, n=24, rl=1e-3):
-        a = y[0] if lo == "edge" else lo; b = y[-1] if hi == "edge" else hi
-        rp = np.geomspace(rl, r[0], n + 1)[:-1]; rq = np.geomspace(r[-1], r_hi, n + 1)[1:]
-        return np.concatenate([rp, r, rq]), np.concatenate([np.full_like(rp, a), y, np.full_like(rq, b)])
-
-    rxe, xe = ext(rv, xiR[v], "edge", 0.0)
-    xi_real = TabulatedXi(rxe, xe)
-    E = lambda c: ext(rv, c[v], "edge", "edge")[1]
-    rme = ext(rv, mom["c20"][v], "edge", "edge")[0]
+    # xi power-law tail; variances rise; shape moments edge-normalised
+    # (matches the validation driver's large-s quadrupole de-bias).
+    xi_real = TabulatedXi(rv, xiR[v], tail="power")
+    ext = lambda c, high="edge": extend_table(rv, c[v], r_lo, r_hi, low="edge", high=high)[1]
+    rme = extend_table(rv, mom["c20"][v], r_lo, r_hi, high="rise")[0]
+    c20s, c02s = ext(mom["c20"], "rise"), ext(mom["c02"], "rise")
+    c20n, c02n = ext(mom["c20"], "edge"), ext(mom["c02"], "edge")
     import warnings; warnings.simplefilter("ignore")
-    mm = TabulatedMoments(r_table=rme, v_r=E(mom["m10"]),
-                          sigma_r=np.sqrt(E(mom["c20"])), sigma_t=np.sqrt(E(mom["c02"])),
-                          gamma_r=E(mom["c30"]) / E(mom["c20"])**1.5,
-                          kappa_r=E(mom["c40"]) / E(mom["c20"])**2 - 3,
-                          kappa_t=E(mom["c04"]) / E(mom["c02"])**2 - 3,
-                          c_12_table=E(mom["c12"]), c_22_table=E(mom["c22"]))
+    mm = TabulatedMoments(r_table=rme, v_r=ext(mom["m10"]),
+                          sigma_r=np.sqrt(c20s), sigma_t=np.sqrt(c02s),
+                          gamma_r=ext(mom["c30"]) / c20n**1.5,
+                          kappa_r=ext(mom["c40"]) / c20n**2 - 3,
+                          kappa_t=ext(mom["c04"]) / c02n**2 - 3,
+                          c_12_table=ext(mom["c12"]), c_22_table=ext(mom["c22"]))
     return xi_real, mm
 
 

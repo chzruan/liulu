@@ -39,17 +39,23 @@ def _resolve_fill(fill_value, y):
     return below, above
 
 
-def _warn_out_of_range(x_new, x_min, x_max, name):
-    """Emit a stable out-of-range warning (deduplicated by Python's filter)."""
+def _warn_out_of_range(x_new, x_min, x_max, name, above_desc=None):
+    """Emit a stable out-of-range warning (deduplicated by Python's filter).
+
+    ``above_desc`` (optional) describes what the high-side extrapolation actually
+    does (e.g. ``"xi -> 0"`` or ``"a power-law tail"``), so a silent ``xi -> 0``
+    truncation is distinguishable from a benign continuation in the log.
+    """
     if np.any(x_new < x_min):
         warnings.warn(
             f"{name}: query below table minimum r={x_min:.4g} Mpc/h; "
             f"extrapolating with the configured fill/edge value.",
             RuntimeWarning, stacklevel=3)
     if np.any(x_new > x_max):
+        how = above_desc if above_desc else "the configured fill/edge value"
         warnings.warn(
             f"{name}: query above table maximum r={x_max:.4g} Mpc/h; "
-            f"extrapolating with the configured fill/edge value.",
+            f"extrapolating with {how}.",
             RuntimeWarning, stacklevel=3)
 
 
@@ -154,21 +160,46 @@ def loglog_interp(x, y, fill_value=0.0, name="table", warn=True):
     """
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
+
+    below_spec, above_spec = (fill_value if isinstance(fill_value, tuple)
+                              else (fill_value, fill_value))
+    # Validate string fill specs early so a typo fails loudly instead of being
+    # silently coerced to a constant.
+    if isinstance(below_spec, str) and below_spec.lower() != "edge":
+        raise ValueError(f"{name}: unknown below-fill {below_spec!r}; "
+                         f"expected a float or 'edge'.")
+    if isinstance(above_spec, str) and above_spec.lower() not in ("edge", "power"):
+        raise ValueError(f"{name}: unknown above-fill {above_spec!r}; "
+                         f"expected a float, 'edge', or 'power'.")
+    power_tail = isinstance(above_spec, str) and above_spec.lower() == "power"
+
     pos = y > 0
     if pos.sum() < 2:
+        # Too few positive points for a log-log fit / power-law tail. Fall back
+        # to log-linear; a requested power tail degrades to edge (announced).
+        if power_tail:
+            warnings.warn(
+                f"{name}: power-law tail requested but fewer than two positive "
+                f"points; using edge extrapolation above the table instead.",
+                RuntimeWarning, stacklevel=2)
+            fill_value = (below_spec, "edge")
         return log_linear_interp(x, y, fill_value=fill_value, name=name, warn=warn)
 
     xp, yp = x[pos], y[pos]
-    below_spec, above_spec = (fill_value if isinstance(fill_value, tuple)
-                              else (fill_value, fill_value))
-    power_tail = isinstance(above_spec, str) and above_spec.lower() == "power"
     below = float(y[0]) if isinstance(below_spec, str) else float(below_spec)
     if power_tail:
         # continue the power law of the last (up to 4) positive points
         k = min(4, xp.size)
         slope, intercept = np.polyfit(np.log(xp[-k:]), np.log(yp[-k:]), 1)
+        # A non-falling fit (e.g. an up-turning table) would make the tail GROW
+        # with r and over-weight distant pairs in the (1+xi) streaming integrand;
+        # force a weakly-falling tail. We clamp only the sign, not the exponent,
+        # so no tracer-specific slope is baked into this generic routine.
+        slope = min(slope, -1e-3)
+        above_desc = "a power-law tail"
     else:
         above = float(y[-1]) if isinstance(above_spec, str) else float(above_spec)
+        above_desc = "xi -> 0" if above == 0.0 else "the edge value"
     x_min, x_max = float(x[0]), float(x[-1])
     xp_lo, xp_hi = float(xp[0]), float(xp[-1])
     _interp = interp1d(np.log(xp), np.log(yp), kind='linear',
@@ -177,7 +208,7 @@ def loglog_interp(x, y, fill_value=0.0, name="table", warn=True):
     def interpolator(x_new):
         x_new = np.atleast_1d(np.asarray(x_new, dtype=np.float64))
         if warn:
-            _warn_out_of_range(x_new, x_min, x_max, name)
+            _warn_out_of_range(x_new, x_min, x_max, name, above_desc=above_desc)
         with np.errstate(divide='ignore', invalid='ignore'):
             out = np.exp(_interp(np.log(x_new)))
             # below / above the positive log-log support -> configured fills

@@ -22,7 +22,7 @@ class TabulatedXi(RealSpaceCorrelation):
         Correlation function values.
     interpolator : callable, optional
         Interpolation factory with signature (r, xi) -> callable.
-        Defaults to log-linear scipy interpolation.
+        Defaults to log-log interpolation (:func:`numerics.loglog_interp`).
     tail : {"zero", "power"}, optional
         Large-r extrapolation above the last tabulated point (ignored when a
         custom ``interpolator`` is given). ``"zero"`` (default) sets
@@ -33,6 +33,8 @@ class TabulatedXi(RealSpaceCorrelation):
     """
 
     def __init__(self, r_table, xi_table, interpolator=None, tail="zero"):
+        if tail not in ("zero", "power"):
+            raise ValueError(f"tail must be 'zero' or 'power', got {tail!r}.")
         self._r = np.asarray(r_table, dtype=np.float64)
         self._xi = np.asarray(xi_table, dtype=np.float64)
 

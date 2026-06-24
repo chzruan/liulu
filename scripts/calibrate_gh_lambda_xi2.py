@@ -36,6 +36,7 @@ from liulu import StreamingModel
 from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
 from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF, NIGPDF, TabulatedGHPDF
+from liulu.numerics.extrapolation import extend_table
 
 MOM_KEYS = ("m10", "c20", "c02", "c12", "c30", "c40", "c04", "c22")
 Y_MAX = 120.0
@@ -53,12 +54,6 @@ def _aH(gravity):
     return (1 / 1.25) * FlatLambdaCDM(H0=100 * h, Om0=Om0).H(0.25).value / h
 
 
-def _extend(r, y, lo, hi, r_hi, n=24):
-    a = y[0] if lo == "edge" else lo; b = y[-1] if hi == "edge" else hi
-    rp = np.geomspace(1e-3, r[0], n + 1)[:-1]; rq = np.geomspace(r[-1], r_hi, n + 1)[1:]
-    return np.concatenate([rp, r, rq]), np.concatenate([np.full_like(rp, a), y, np.full_like(rq, b)])
-
-
 def load_sample(outdir):
     gravity = "LCDM" if "LCDM" in outdir else "fRn1"
     D = Path("data/measurements") / outdir
@@ -67,16 +62,21 @@ def load_sample(outdir):
     S = np.loadtxt(D / "xi_S024.dat"); s_c = S[:, 0]
     x2m, e2m, x0m, e0m = S[:, 2], S[:, 5], S[:, 1], S[:, 4]
     v = np.isfinite(xiR) & (xiR > -1) & (mom["c20"] > 0) & (mom["c02"] > 0)
-    rv = r_c[v]; r_hi = 1.02 * np.sqrt(s_c.max() ** 2 + Y_MAX ** 2)
-    rxe, xe = _extend(rv, xiR[v], "edge", 0.0, r_hi); xi_real = TabulatedXi(rxe, xe)
-    E = lambda c: _extend(rv, c[v], "edge", "edge", r_hi)[1]
-    rme = _extend(rv, mom["c20"][v], "edge", "edge", r_hi)[0]
-    mm = TabulatedMoments(r_table=rme, v_r=E(mom["m10"]),
-                          sigma_r=np.sqrt(E(mom["c20"])), sigma_t=np.sqrt(E(mom["c02"])),
-                          gamma_r=E(mom["c30"]) / E(mom["c20"]) ** 1.5,
-                          kappa_r=E(mom["c40"]) / E(mom["c20"]) ** 2 - 3,
-                          kappa_t=E(mom["c04"]) / E(mom["c02"]) ** 2 - 3,
-                          c_12_table=E(mom["c12"]), c_22_table=E(mom["c22"]))
+    rv = r_c[v]; r_lo, r_hi = 1e-3, 1.02 * np.sqrt(s_c.max() ** 2 + Y_MAX ** 2)
+    # Same input assembly as test_streaming_vs_halos.py: xi(r) power-law tail;
+    # velocity variances rise; shape moments normalised by the EDGE-extended
+    # variance (a frozen-sigma / xi->0 extension biased the large-s quadrupole).
+    xi_real = TabulatedXi(rv, xiR[v], tail="power")
+    ext = lambda c, high="edge": extend_table(rv, c[v], r_lo, r_hi, low="edge", high=high)[1]
+    rme = extend_table(rv, mom["c20"][v], r_lo, r_hi, high="rise")[0]
+    c20s, c02s = ext(mom["c20"], "rise"), ext(mom["c02"], "rise")
+    c20n, c02n = ext(mom["c20"], "edge"), ext(mom["c02"], "edge")
+    mm = TabulatedMoments(r_table=rme, v_r=ext(mom["m10"]),
+                          sigma_r=np.sqrt(c20s), sigma_t=np.sqrt(c02s),
+                          gamma_r=ext(mom["c30"]) / c20n ** 1.5,
+                          kappa_r=ext(mom["c40"]) / c20n ** 2 - 3,
+                          kappa_t=ext(mom["c04"]) / c02n ** 2 - 3,
+                          c_12_table=ext(mom["c12"]), c_22_table=ext(mom["c22"]))
     return dict(s=s_c, x2=x2m, e2=e2m, x0=x0m, e0=e0m, xi=xi_real, mm=mm, aH=_aH(gravity))
 
 

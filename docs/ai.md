@@ -41,6 +41,13 @@ and multipoles $\xi_0,\xi_2,\xi_4$. Entry point: `from liulu import StreamingMod
 - **`TabulatedXi` defaults to log–log** interpolation (near-exact for power-law
   $\xi$); log-linear overestimates the convex curve and biased the monopole
   ~1.4% high. Falls back to log-linear where $\xi\le0$.
+- **Above $r_\max$, `TabulatedXi(tail=...)`**: `"zero"` (default, $\xi\to0$) or
+  `"power"` (power-law continuation, slope clamped negative). Use `"power"` for
+  tables short vs the integral's $r$ reach $\sqrt{s_{\perp,\max}^2+y_\text{max}^2}$
+  — a hard $\xi\to0$ truncation biases the large-$s$ **quadrupole** (~3% / 3σ at
+  $s\approx45$). Feed streaming-model inputs through
+  `numerics.extrapolation.extend_table` (`"power"` for $\xi$, `"rise"` for the
+  still-rising velocity variances, `"edge"` for mean infall + shape moments).
 - **Moments edge-extrapolate below $r_\min$** so dispersions plateau; a zero
   variance would collapse the PDF to a delta and silently drop pairs.
 - **Skew-t** caches its $(\gamma_1,\gamma_2)\to(\alpha,\nu)$ table at

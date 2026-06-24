@@ -144,6 +144,32 @@ class TestLogLogInterp:
         fz = loglog_interp(r, xi, fill_value=("edge", 0.0), warn=False)
         assert fz(50.0)[0] == pytest.approx(0.0)
 
+    def test_power_tail_clamps_rising_input(self):
+        # an up-turning table must not produce a tail that GROWS with r
+        r = np.geomspace(1.0, 10.0, 6)
+        xi = np.array([1.0, 1.2, 1.5, 2.0, 2.8, 4.0])
+        f = loglog_interp(r, xi, fill_value=("edge", "power"), warn=False)
+        above = f(np.array([20.0, 50.0, 130.0]))
+        assert np.all(above <= xi[-1] + 1e-9)          # bounded by the edge value
+        assert np.all(np.diff(above) <= 0)             # weakly falling, not rising
+
+    def test_unknown_fill_string_raises(self):
+        r = np.array([1.0, 2.0, 5.0, 10.0]); xi = np.array([5.0, 2.0, 0.5, 0.1])
+        with pytest.raises(ValueError, match="above-fill"):
+            loglog_interp(r, xi, fill_value=("edge", "powr"), warn=False)
+
+    def test_power_with_few_positive_points_warns_and_uses_edge(self):
+        r = np.array([1.0, 2.0, 5.0, 10.0]); xi = np.array([5.0, -2.0, -0.5, -0.1])
+        with pytest.warns(RuntimeWarning, match="power-law tail requested"):
+            f = loglog_interp(r, xi, fill_value=("edge", "power"), warn=False)
+        assert np.all(np.isfinite(f(np.array([20.0]))))
+
+    def test_warning_describes_power_tail(self):
+        r = np.geomspace(1.0, 10.0, 6); xi = 2.0 * r ** -1.6
+        f = loglog_interp(r, xi, fill_value=("edge", "power"))
+        with pytest.warns(RuntimeWarning, match="power-law tail"):
+            f(np.array([50.0]))
+
 
 class TestTabulatedXiPowerTail:
     """TabulatedXi(tail='power') exposes the power-law large-r continuation."""

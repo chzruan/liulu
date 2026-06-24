@@ -7,7 +7,7 @@ on the prediction — this page covers the choices and the safe defaults.
 
 ## Real-space correlation `xi(r)`
 
-[`TabulatedXi(r_table, xi_table, interpolator=None)`](../api/physics.md#tabulatedxi)
+[`TabulatedXi(r_table, xi_table, interpolator=None, tail="zero")`](../api/physics.md#tabulatedxi)
 interpolates a measured/theoretical $\xi(r)$.
 
 - **Default interpolator: log–log** (linear in $\log\xi$ vs $\log r$). $\xi(r)$
@@ -16,23 +16,34 @@ interpolates a measured/theoretical $\xi(r)$.
   between bins and biased the model **monopole** high by ~1.4%. log–log falls
   back to log-linear wherever $\xi \le 0$.
 - **Out-of-range policy:** constant (edge) extrapolation below $r_\min$ (so the
-  $[1+\xi]$ streaming weight keeps clustering on small scales) and $\xi\to0$
-  above $r_\max$ (its physical large-separation limit).
+  $[1+\xi]$ streaming weight keeps clustering on small scales). Above $r_\max$,
+  the `tail` argument selects the behaviour:
+    - `tail="zero"` (default) — $\xi\to0$;
+    - `tail="power"` — continue the power law of the last tabulated points
+      (slope clamped weakly negative so it cannot grow).
+- **Use `tail="power"` when your table is short** relative to
+  $\sqrt{s_{\perp,\max}^2 + y_\text{max}^2}$ (the largest $r$ the integral
+  samples). A hard $\xi\to0$ truncation there discards real large-scale power and
+  biases the **quadrupole** at the largest separations (it left $\xi_2$ ~3% /
+  3$\sigma$ high at $s\approx45\,h^{-1}$Mpc against high-S/N halos).
 
 ```python
 from liulu.physics.real_space import TabulatedXi
-xi_real = TabulatedXi(r_table=r, xi_table=xi)          # log-log by default
+xi_real = TabulatedXi(r_table=r, xi_table=xi)               # log-log, xi->0 above r_max
+xi_real = TabulatedXi(r_table=r, xi_table=xi, tail="power") # power-law tail (short tables)
 
 # from a power spectrum instead:
 from liulu.physics.real_space import LinearTheoryXi, HalofitXi
-xi_real = LinearTheoryXi(k=k, pk=pk)                   # Hankel transform of P(k)
+xi_real = LinearTheoryXi(k=k, pk=pk)                        # Hankel transform of P(k)
 ```
 
 !!! tip "Extend the table to cover the integral's range"
     The integral samples $r$ up to $\sqrt{s_{\perp,\max}^2 + y_\text{max}^2}$.
-    Make sure your $\xi(r)$ and moment tables span that range (or rely on the
-    documented edge behaviour); querying outside the table emits a one-time
-    `RuntimeWarning`.
+    Make sure your $\xi(r)$ and moment tables span that range — for $\xi$ use
+    `tail="power"`; for the velocity **variances** $\sigma_r^2,\sigma_t^2$, which
+    are typically still rising at $r_\max$, continue the rise rather than
+    freezing it (see `liulu.numerics.extrapolation.extend_table`). Querying
+    outside the table emits a one-time `RuntimeWarning` describing the fill used.
 
 ## Pairwise velocity moments
 

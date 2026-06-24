@@ -15,6 +15,7 @@ from liulu import StreamingModel
 from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
 from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF, NIGPDF
+from liulu.numerics.extrapolation import extend_table
 
 # ── paths ────────────────────────────────────────────────────────────
 DATA = "data"
@@ -26,27 +27,9 @@ xis_file = f"{DATA}/xi-S024-cc_LOWZ-13.5-13.7_cos0_z0.25.dat"
 Y_MAX = 150.0   # LOS integration limit, Mpc/h (StreamingModel default)
 
 
-def extend_table(r, y, r_lo, r_hi, low="edge", high="edge", n_pad=24):
-    """Pad a tabulated (r, y) curve onto [r_lo, r_hi] (log-spaced) so the
-    streaming integral never queries outside the table.
-
-    The fill policy mirrors the library defaults (see the plan.md as-built
-    addendum): ``"edge"`` = constant extrapolation (nearest measured value),
-    or a float for a fixed value. Results are therefore identical to relying
-    on the interpolator's built-in extrapolation; doing it here just makes the
-    extension explicit and keeps the run free of out-of-range warnings.
-    """
-    lo = y[0] if low == "edge" else float(low)
-    hi = y[-1] if high == "edge" else float(high)
-    r_parts, y_parts = [], []
-    if r_lo < r[0]:
-        rp = np.geomspace(r_lo, r[0], n_pad + 1)[:-1]
-        r_parts.append(rp); y_parts.append(np.full_like(rp, lo))
-    r_parts.append(r); y_parts.append(y)
-    if r_hi > r[-1]:
-        rp = np.geomspace(r[-1], r_hi, n_pad + 1)[1:]
-        r_parts.append(rp); y_parts.append(np.full_like(rp, hi))
-    return np.concatenate(r_parts), np.concatenate(y_parts)
+# Tabulated inputs are extended onto the integral's r range with the shared
+# numerics helper (liulu.numerics.extrapolation.extend_table); xi(r) uses
+# TabulatedXi(tail="power").
 
 
 # ── cosmology ────────────────────────────────────────────────────────
@@ -66,37 +49,33 @@ xi0_err, xi2_err, xi4_err = xis_data[:, 4], xis_data[:, 5], xis_data[:, 6]
 r_lo = 1e-3
 r_hi = 1.02 * np.sqrt(s_ref.max() ** 2 + Y_MAX ** 2)
 
-# ── load real-space xi(r), extended to the integral's r range ────────
+# ── load real-space xi(r): power-law tail above r_max (edge below r_min) ─
 xi_data = np.loadtxt(xi_file, skiprows=1)
 r_xi, xi_r = xi_data[:, 0], xi_data[:, 1]
-# small r: constant (edge); large r: xi -> 0 (physical large-separation limit)
-r_xi, xi_r = extend_table(r_xi, xi_r, r_lo, r_hi, low="edge", high=0.0)
-xi_real = TabulatedXi(r_xi, xi_r)
+xi_real = TabulatedXi(r_xi, xi_r, tail="power")
 
 # ── load pairwise velocity moments, extended to the integral's r range ─
 #  columns: r, m10, c20, c02, c12, c30, c40, c04, c22
 mom = np.loadtxt(mom_file, skiprows=1, delimiter=None)
 r_mom0 = mom[:, 0]   # original (measured) grid
+col = {k: mom[:, i + 1] for i, k in enumerate(
+    ("m10", "c20", "c02", "c12", "c30", "c40", "c04", "c22"))}
 
-def _ext(col):  # edge-extend a moment column onto the shared extended grid
-    return extend_table(r_mom0, col, r_lo, r_hi, low="edge", high="edge")[1]
-
-r_mom = extend_table(r_mom0, mom[:, 1], r_lo, r_hi)[0]
-m10 = _ext(mom[:, 1])
-c20 = _ext(mom[:, 2])
-c02 = _ext(mom[:, 3])
-c12 = _ext(mom[:, 4])
-c30 = _ext(mom[:, 5])
-c40 = _ext(mom[:, 6])
-c04 = _ext(mom[:, 7])
-c22 = _ext(mom[:, 8])
+# Same assembly as the validation driver: dispersions continue their rise above
+# r_max, while the dimensionless shape moments are normalised by the EDGE-frozen
+# variance (so the rising sigma does not deform the skew/kurtosis).
+ext = lambda c, high="edge": extend_table(r_mom0, c, r_lo, r_hi, low="edge", high=high)[1]
+r_mom = extend_table(r_mom0, col["c20"], r_lo, r_hi, high="rise")[0]
+c20s, c02s = ext(col["c20"], "rise"), ext(col["c02"], "rise")  # for sigma
+c20n, c02n = ext(col["c20"], "edge"), ext(col["c02"], "edge")  # for shapes
+m10 = ext(col["m10"]); c12 = ext(col["c12"]); c22 = ext(col["c22"])
 
 # Convert raw central moments to the format TabulatedMoments expects
-sigma_r = np.sqrt(c20)
-sigma_t = np.sqrt(c02)
-gamma_r = c30 / c20**1.5            # standardised skewness
-kappa_r = c40 / c20**2 - 3.0        # excess kurtosis (radial)
-kappa_t = c04 / c02**2 - 3.0        # excess kurtosis (tangential)
+sigma_r = np.sqrt(c20s)
+sigma_t = np.sqrt(c02s)
+gamma_r = ext(col["c30"]) / c20n**1.5      # standardised skewness
+kappa_r = ext(col["c40"]) / c20n**2 - 3.0  # excess kurtosis (radial)
+kappa_t = ext(col["c04"]) / c02n**2 - 3.0  # excess kurtosis (tangential)
 
 moments = TabulatedMoments(
     r_table=r_mom,

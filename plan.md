@@ -69,8 +69,14 @@
 > extrapolation on both sides — so dispersions plateau instead of collapsing to
 > 0 (which the PDF would read as "no pairs" and drop from the integral).
 > `TabulatedXi` edge-extrapolates below `r_min` (keeping small-scale clustering
-> in `1+xi`) and returns 0 above `r_max`. Both emit a one-shot `RuntimeWarning`
-> when queried outside the table.
+> in `1+xi`); above `r_max` it returns 0 by default (`tail="zero"`) or continues
+> the power law (`tail="power"`, recommended for tables short relative to the
+> integral's `r` reach, since a hard `xi->0` biases the large-`s` quadrupole).
+> Both emit a one-shot `RuntimeWarning` (naming the fill applied) when queried
+> outside the table. For tables fed to the streaming model, extend them onto the
+> integral's `r` range with `numerics.extrapolation.extend_table` — `"power"` for
+> `xi`, `"rise"` for the still-rising velocity variances, `"edge"` for the mean
+> infall and dimensionless shape moments.
 >
 > **Repo hygiene.** Byte-compiled files and the skew-t `.npz` cache are no
 > longer tracked (`.gitignore` added); the cache regenerates on first use.
