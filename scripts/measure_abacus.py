@@ -40,8 +40,15 @@ ELLS = (0, 2, 4)
 MOM_KEYS = ("m10", "c20", "c02", "c12", "c30", "c40", "c04", "c22")
 
 # ── binning (see scripts/streaming_vs_abacus.py for how these feed the model) ─
+# Small-r velocity moments vary rapidly (the radial skewness gamma_r flips sign
+# near r~1.5) and the small-s quadrupole is sensitive to their r-resolution. A
+# convergence test showed the original 16-point geomspace(0.5,25) UNDER-resolved
+# them -- the small-s xi2 residual was ~2x too high -- converging only at ~44
+# points extended down to r=0.3 (a further doubling changes xi2 by <2%). The grid
+# below is the converged choice. NOTE: caches measured before this change use the
+# coarser grid; re-measure for the converged small-s xi2 (quasi/large s unaffected).
 R_EDGES = np.unique(np.concatenate([
-    np.geomspace(0.5, 25.0, 16), np.arange(25.0, 130.001, 2.5)]))
+    np.geomspace(0.3, 25.0, 44), np.arange(25.0, 130.001, 2.5)]))
 S_EDGES = np.unique(np.concatenate([
     np.geomspace(1.0, 30.0, 15), np.arange(30.0, 67.501, 5.0)]))
 MU_EDGES = np.linspace(-1.0, 1.0, 201)

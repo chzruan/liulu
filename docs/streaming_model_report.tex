@@ -829,15 +829,15 @@ decisively worst throughout, and deep in the FoG ($s<6$) even NIG breaks down
 \label{sec:abacus-fog}
 
 The small-scale quadrupole ($s\lesssim10\Mpch$) is reproduced noticeably
-\emph{less} well on AbacusSummit than on the DEGRACE boxes: the NIG median
-$|\Delta\xi_2/\xi_2|$ over the dip ($s=3$--$5.5\Mpch$) is $\sim50\%$ here versus
-$\sim4.5\%$ on DEGRACE. We verified this is \emph{not} a numerical artefact---the
-streaming integral is converged ($n_y\!:\!600\!\to\!2400$,
-$n_\mu\!:\!100\!\to\!300$ move $\xi_2$ by $<0.3\%$ for $s>2\Mpch$), the result is
-insensitive to the (coarser) AbacusSummit $r$-grid (re-gridding the DEGRACE
-moments onto it does not degrade the small-$s$ $\xi_2$), and the assembly code is
-shared with \S\ref{sec:validation}. The difference is \emph{physical}, with two
-compounding causes (Fig.~\ref{fig:fog}).
+\emph{less} well on AbacusSummit than on the DEGRACE boxes: on the production
+$r$-grid the NIG median $|\Delta\xi_2/\xi_2|$ over the dip ($s=3$--$5.5\Mpch$) is
+$\sim50\%$ here versus $\sim4.5\%$ on DEGRACE. The streaming integral itself is
+converged ($n_y\!:\!600\!\to\!2400$, $n_\mu\!:\!100\!\to\!300$ move $\xi_2$ by
+$<0.3\%$ for $s>2\Mpch$) and the assembly code is shared with
+\S\ref{sec:validation}, but the residual has \emph{three} distinct contributors:
+a partly-numerical under-resolution of the small-$r$ velocity moments
+(recoverable), a genuine \emph{physical} FoG difference, and a zero-crossing
+metric inflation (Fig.~\ref{fig:fog}).
 
 \begin{figure}[h]
 \centering
@@ -853,8 +853,28 @@ simulation independently.}
 \label{fig:fog}
 \end{figure}
 
-\paragraph{A stronger, more non-Gaussian Fingers-of-God.} The directly measured
-pairwise-velocity moments differ substantially at small $r$: the radial
+\paragraph{Velocity-moment $r$-resolution (partly numerical).} The small-$r$
+moments vary rapidly---the radial skewness $\gamma_r$ flips sign near
+$r\sim1.5\Mpch$---and $\xi(r)$ is large there, so the streaming integral is
+sensitive to how finely the moments are sampled in $r$. The production grid
+($10$ bins below $r=6\Mpch$) \emph{under-resolves} this. Re-measuring the moments
+on a $\sim3\times$ finer grid ($29$ bins below $6\Mpch$, extended down to
+$r=0.3\Mpch$) roughly \emph{halves} the small-$s$ $\xi_2$ residual
+($18\%\!\to\!6\%$ at $s=2.3$, $16\%\!\to\!5\%$ at $s=3.0$, $7.6\%\!\to\!3.7\%$ at
+$s=6.2\Mpch$), and a further doubling to $59$ bins moves $\xi_2$ by $<2\%$---so
+the finer grid is converged. (This is \emph{measurement} resolution:
+re-\emph{interpolating} already-measured moments onto a coarser grid does
+\emph{not} recover the structure, so an interpolation-only check misses it.)
+Hence $\sim$half of the apparent small-$s$ residual on the production grid is
+this recoverable effect; the tables of \S\ref{sec:abacus} (coarse grid) are
+conservative upper bounds for $s\lesssim6\Mpch$, while the quasi-linear and
+large-scale results---and every science conclusion---are unaffected (the $r$-grid
+matters only for $s\lesssim8\Mpch$). \texttt{measure\_abacus.py} now uses the
+converged grid.
+
+\paragraph{A stronger, more non-Gaussian Fingers-of-God.} What remains after the
+$r$-resolution is accounted for is \emph{physical}: the directly measured
+pairwise-velocity moments differ substantially at small $r$---the radial
 dispersion $\sigma_r$ is $\sim1.3$--$2.3\times$ larger on AbacusSummit
 ($\sim400\kms$ at $r\sim1$--$5\Mpch$ vs $\sim190$--$290\kms$ on DEGRACE), and the
 radial excess kurtosis peaks higher ($\kappa_r\simeq5$ vs $\simeq3$). This is
@@ -863,8 +883,10 @@ velocities, whereas the DEGRACE/GLAM boxes use a particle-mesh code (and a
 different halo finder, cosmology and redshift) that \emph{under-resolves}
 small-scale velocities---$\sigma_r\simeq400\kms$ for $10^{13}M_\odot/h$ haloes is
 the physically realistic value. A stronger, more leptokurtic FoG is simply a
-harder target for any four-moment closure, giving a $\sim3\times$ larger
-\emph{absolute} small-$s$ $\xi_2$ residual.
+harder target for any four-moment closure: even on the converged grid the
+small-$s$ residual ($\sim5$--$14\%$ at $s=2$--$6\Mpch$) stays larger than on the
+lower-dispersion DEGRACE boxes, and the deepest FoG ($s\lesssim2\Mpch$, where it
+remains $\gtrsim70\%$) is the genuine streaming-model breakdown.
 
 \paragraph{The model tracks the sign---so it is not a measurement bug.} The
 stronger AbacusSummit FoG is large enough to flip the small-scale quadrupole
