@@ -825,6 +825,70 @@ Kaiser-like, the four-moment family choice no longer matters. The Gaussian is
 decisively worst throughout, and deep in the FoG ($s<6$) even NIG breaks down
 ($\sim20$--$34\%$ in $\xi_2$), the expected limit of any moment-based closure.
 
+\subsection{Why the small-scale quadrupole is harder on AbacusSummit}
+\label{sec:abacus-fog}
+
+The small-scale quadrupole ($s\lesssim10\Mpch$) is reproduced noticeably
+\emph{less} well on AbacusSummit than on the DEGRACE boxes: the NIG median
+$|\Delta\xi_2/\xi_2|$ over the dip ($s=3$--$5.5\Mpch$) is $\sim50\%$ here versus
+$\sim4.5\%$ on DEGRACE. We verified this is \emph{not} a numerical artefact---the
+streaming integral is converged ($n_y\!:\!600\!\to\!2400$,
+$n_\mu\!:\!100\!\to\!300$ move $\xi_2$ by $<0.3\%$ for $s>2\Mpch$), the result is
+insensitive to the (coarser) AbacusSummit $r$-grid (re-gridding the DEGRACE
+moments onto it does not degrade the small-$s$ $\xi_2$), and the assembly code is
+shared with \S\ref{sec:validation}. The difference is \emph{physical}, with two
+compounding causes (Fig.~\ref{fig:fog}).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{figs/abacus_vs_degrace_fog.pdf}
+\caption{AbacusSummit (red) vs.\ DEGRACE/GLAM (blue), $\log_{10}M\ge13$. Left:
+radial pairwise-velocity dispersion $\sigma_r(r)$---AbacusSummit is
+$\sim1.3$--$2.3\times$ larger at small $r$. Middle: radial excess kurtosis
+$\kappa_r(r)$---more leptokurtic on AbacusSummit. Right: the small-scale
+quadrupole $\xi_2(s)$, measurement (points) and NIG streaming model (lines). The
+stronger AbacusSummit FoG flips $\xi_2$ \emph{positive} at $s\lesssim5\Mpch$; the
+model, built from $\xi(r)$ and the moments alone, reproduces the sign of each
+simulation independently.}
+\label{fig:fog}
+\end{figure}
+
+\paragraph{A stronger, more non-Gaussian Fingers-of-God.} The directly measured
+pairwise-velocity moments differ substantially at small $r$: the radial
+dispersion $\sigma_r$ is $\sim1.3$--$2.3\times$ larger on AbacusSummit
+($\sim400\kms$ at $r\sim1$--$5\Mpch$ vs $\sim190$--$290\kms$ on DEGRACE), and the
+radial excess kurtosis peaks higher ($\kappa_r\simeq5$ vs $\simeq3$). This is
+expected: AbacusSummit is a high-force-resolution $N$-body with CompaSO halo
+velocities, whereas the DEGRACE/GLAM boxes use a particle-mesh code (and a
+different halo finder, cosmology and redshift) that \emph{under-resolves}
+small-scale velocities---$\sigma_r\simeq400\kms$ for $10^{13}M_\odot/h$ haloes is
+the physically realistic value. A stronger, more leptokurtic FoG is simply a
+harder target for any four-moment closure, giving a $\sim3\times$ larger
+\emph{absolute} small-$s$ $\xi_2$ residual.
+
+\paragraph{The model tracks the sign---so it is not a measurement bug.} The
+stronger AbacusSummit FoG is large enough to flip the small-scale quadrupole
+\emph{positive} ($\xi_2>0$ for $s\lesssim5\Mpch$), whereas the weaker DEGRACE FoG
+keeps it negative (Fig.~\ref{fig:fog}, right). Crucially, the streaming model is
+fed only the real-space $\xi(r)$ and the velocity moments---never the measured
+multipoles---yet it independently reproduces the \emph{sign} (and rough
+amplitude) of each simulation's small-$s$ $\xi_2$: positive for AbacusSummit,
+negative for DEGRACE. Two independent measurements (the $s$--$\mu$ pair count and
+the moment-based prediction) agreeing on the unusual positive sign rules out a
+corrupted $\xi_2$ measurement; the behaviour is set by the input velocity
+statistics.
+
+\paragraph{A zero-crossing metric artefact.} Because its FoG is stronger,
+AbacusSummit's $\xi_2$ \emph{crosses zero} at $s\simeq5\Mpch$, inside the dip
+window, whereas DEGRACE's $\xi_2$ stays a clean negative trough there. The
+fractional residual therefore exaggerates the contrast: at $s=1$--$3\Mpch$ the
+two are in fact comparable (NIG $\sim34\%$ vs $\sim28\%$), and the dramatic
+$50\%$ vs $4.5\%$ gap at $s=3$--$5.5\Mpch$ is largely $|\xi_2|\!\to\!0$ inflating
+the denominator. Either way, the small-scale quadrupole on a high-fidelity FoG is
+the regime where a four-moment PDF is genuinely insufficient---the rung of the
+ladder (\S\ref{sec:conclusions}) that calls for a measured/emulated
+$\mathcal{P}(\vlos\,|\,r_\perp,r_\parallel)$.
+
 \section{Conclusions}
 \label{sec:conclusions}
 
