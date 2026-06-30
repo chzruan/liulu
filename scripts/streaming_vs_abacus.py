@@ -43,16 +43,20 @@ def load_boxes(outdir, phases=None):
         paths = [p for p in paths if Path(p).name in keep]
     if not paths:
         raise SystemExit(f"no per-box caches in {outdir}")
-    xiR, xiS, moms, ns = [], [], [], []
+    xiR, xiS, moms, ns, r_sep = [], [], [], [], []
     meta = None
     for p in paths:
         z = np.load(p)
         xiR.append(z["xiR"]); xiS.append(z["xiS"]); ns.append(int(z["n"]))
         moms.append({k: z[f"mom_{k}"] for k in ("npairs",) + MOM_KEYS})
+        if "r_sep" in z.files:
+            r_sep.append(z["r_sep"])
         if meta is None:
             meta = dict(r=z["r_c"], s=z["s_c"], aH=float(z["aH"]),
                         z=float(z["z"]), box=float(z["box"]),
                         logM_min=float(z["logM_min"]))
+    # xi(r) coordinate: pair-weighted separation if measured, else geometric centre
+    meta["r_xi"] = np.stack(r_sep).mean(0) if r_sep else meta["r"]
     meta["phases"] = [Path(p).name for p in paths]
     return np.stack(xiR), np.stack(xiS), moms, np.array(ns), meta
 
@@ -71,15 +75,25 @@ def weighted_mean_moments(moms):
     return out
 
 
-def build_models(r_c, s_c, xiR_avg, mom_avg, aH):
-    """Assemble streaming inputs (validated large-scale recipe) and run models."""
+def build_models(r_c, s_c, xiR_avg, mom_avg, aH, xi_r=None):
+    """Assemble streaming inputs (validated large-scale recipe) and run models.
+
+    xi_r is the r-coordinate for xi(r) -- the pair-weighted separation when
+    available (meta["r_xi"]), else the geometric bin centres r_c. Using the
+    geo-centre under-estimates the steep xi(r) by ~2% and flatters the monopole;
+    the pair-weighted r is correct. The velocity moments stay on r_c (PairVel
+    bins; their geo-centre bias is small as the moments vary slowly).
+    """
+    if xi_r is None:
+        xi_r = r_c
     c20, c02 = mom_avg["c20"], mom_avg["c02"]
-    valid = (np.isfinite(xiR_avg) & (xiR_avg > -1 + 1e-12)
-             & np.isfinite(c20) & (c20 > 0) & np.isfinite(c02) & (c02 > 0))
-    rv = r_c[valid]
     r_lo, r_hi = 1e-3, 1.02 * np.sqrt(s_c.max() ** 2 + Y_MAX ** 2)
 
-    xi_real = TabulatedXi(rv, xiR_avg[valid], tail="power")
+    vx = np.isfinite(xiR_avg) & (xiR_avg > -1 + 1e-12)
+    xi_real = TabulatedXi(xi_r[vx], xiR_avg[vx], tail="power")
+
+    valid = np.isfinite(c20) & (c20 > 0) & np.isfinite(c02) & (c02 > 0)
+    rv = r_c[valid]
 
     def ext(col, high="edge"):
         return extend_table(rv, col[valid], r_lo, r_hi, low="edge", high=high)[1]
@@ -122,7 +136,7 @@ def main():
           f"{nb} boxes  aH={aH:.3f}  mean N/box={ns.mean():,.0f}  "
           f"nbar={ns.mean()/meta['box']**3:.3e}")
 
-    preds = build_models(r_c, s_c, xiR_avg, mom_avg, aH)
+    preds = build_models(r_c, s_c, xiR_avg, mom_avg, aH, xi_r=meta["r_xi"])
 
     # ── residual summary (volume is huge -> errors ~ per mille) ──────────
     # The robust read is the fractional-residual medians per s-range. The

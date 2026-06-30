@@ -35,8 +35,9 @@ mkdir -p data/measurements/abacus_c000_z0p2_M13p0
 PHASES="${PHASES:-$(seq 0 24)}"
 NPAR="${NPAR:-12}"
 LOGM="${LOGM:-13.0,13.5}"
+OUTBASE="${OUTBASE:-data/measurements/abacus_c000_z0p2}"
 
-echo "host=$(hostname) start=$(date) NPAR=$NPAR OMP=$OMP_NUM_THREADS LOGM=$LOGM phases=[$PHASES]"
+echo "host=$(hostname) start=$(date) NPAR=$NPAR OMP=$OMP_NUM_THREADS LOGM=$LOGM OUTBASE=$OUTBASE phases=[$PHASES]"
 printf "%s\n" $PHASES | xargs -P "$NPAR" -I{} \
-    micromamba run -n cosemu python3 scripts/measure_abacus.py --phase {} --logM_mins "$LOGM"
+    micromamba run -n cosemu python3 scripts/measure_abacus.py --phase {} --logM_mins "$LOGM" --outbase "$OUTBASE"
 echo "end=$(date)"

@@ -105,8 +105,13 @@ def measure_xi_real(pos, box):
     res = TwoPointCorrelationFunction(
         mode="s", edges=(R_EDGES,), boxsize=box, los=LOS,
         position_type="xyz", data_positions1=xyz(pos))
-    _, xi = res(return_sep=True)
-    return np.asarray(xi, dtype=np.float64)
+    sep, xi = res(return_sep=True)
+    # Return the PAIR-WEIGHTED separation per bin (not the geometric centre):
+    # xi in a bin is the pair-count-weighted average, whose effective r is `sep`.
+    # For steep xi(r) in wide bins, assigning xi to the geo-centre under-estimates
+    # xi(r) by ~2%, which fortuitously flattered the streaming-model monopole
+    # (the true accuracy is ~1.7%, not sub-%). Tabulating xi against `sep` removes it.
+    return np.asarray(sep, dtype=np.float64), np.asarray(xi, dtype=np.float64)
 
 
 def measure_xi_redshift(pos, vel, box, aH):
@@ -137,7 +142,7 @@ def main(phases, logM_mins, outbase):
             sub = lm >= cut
             p, v = pos[sub], vel[sub]
             t1 = time.time()
-            xr = measure_xi_real(p, box)
+            r_sep, xr = measure_xi_real(p, box)
             xs = measure_xi_redshift(p, v, box, aH)
             t_xi = time.time() - t1
             t2 = time.time()
@@ -146,7 +151,8 @@ def main(phases, logM_mins, outbase):
             od = outdir_for(outbase, cut)
             od.mkdir(parents=True, exist_ok=True)
             np.savez(
-                od / f"box_ph{ph:03d}.npz", xiR=xr, xiS=xs, n=int(sub.sum()),
+                od / f"box_ph{ph:03d}.npz", xiR=xr, r_sep=r_sep, xiS=xs,
+                n=int(sub.sum()),
                 r_c=geo_centres(R_EDGES), s_c=geo_centres(S_EDGES),
                 r_edges=R_EDGES, s_edges=S_EDGES,
                 aH=aH, box=box, z=z, Om0=Om0, H0=H0, logM_min=cut,
