@@ -8,18 +8,23 @@ statistics -- any residual a parametric PDF leaves on top of that is its
 four-moment-closure error, and anything the empirical PDF itself misses would
 be a numerics/geometry defect.
 
-Result (2 boxes, ~3.6e7 cylinder pairs): the empirical PDF reproduces xi0 to
-<~1% and xi2 to a few percent down to s~1.1 Mpc/h -- where NIG is off by
-+61%/+37% (xi2 at s=1.1/1.4). The deep-FoG failure of the parametric models is
-therefore entirely the four-moment closure, not the framework or its numerics.
+Result (2 boxes, default cylinder, ~3.6e7 pairs): the empirical PDF reproduces
+xi0 to <~1% and xi2 to a few percent down to s~1.1 Mpc/h -- where NIG is off
+by +61%/+37% (xi2 at s=1.1/1.4). The deep-FoG failure of the parametric models
+is therefore entirely the four-moment closure, not the framework or its
+numerics.
+
+The cylinder geometry is configurable: --rp_max 15 --rpar_max 40 --s_max 10.5
+extends the attribution through the FoG -> quasi-linear transition (s~6-10),
+at ~2.5x the pair count.
 
 Method: periodic cKDTree pair enumeration on the reduced halo catalogues,
-histogram H[r_perp, r_par, v_los] in a cylinder (r_perp<10, r_par<30 Mpc/h,
-|v|<4500 km/s -- wider than DEGRACE's 3000 because the Abacus FoG is
-stronger), wrapped by the edge-padded EmpiricalPDF of empirical_pdf_test.
-The model multipoles are s^2-weighted bin averages (multipoles_binned) and use
-the same-box xi(r) + PairVel moments from the fine-grid caches, with
-y_max = RPAR_MAX for every PDF (the histogram only covers |y| < 30).
+histogram H[r_perp, r_par, v_los] in a cylinder (|v|<4500 km/s -- wider than
+DEGRACE's 3000 because the Abacus FoG is stronger), wrapped by the edge-padded
+EmpiricalPDF of empirical_pdf_test. The model multipoles are s^2-weighted bin
+averages (multipoles_binned) and use the same-box xi(r) + PairVel moments from
+the fine-grid caches, with y_max = rpar_max for every PDF (the histogram only
+covers |y| < rpar_max).
 
 Also cross-checks the PairVel -> LOS-projection moments against the
 histogram's own moments (independent validation of the moment pipeline;
@@ -44,22 +49,16 @@ from empirical_pdf_test import EmpiricalPDF
 from liulu import StreamingModel
 from liulu.physics.velocity_pdf import SkewTPDF, GaussianPDF, NIGPDF
 
-RP_MAX, RPAR_MAX, VMAX = 10.0, 30.0, 4500.0
-DRP, DRPAR, DV = 0.4, 0.5, 15.0
+VMAX, DV = 4500.0, 15.0
+DRP, DRPAR = 0.5, 0.5
 CHUNK = 20_000_000
 
-rp_edges = np.arange(0, RP_MAX + 1e-9, DRP)
-rpar_edges = np.arange(0, RPAR_MAX + 1e-9, DRPAR)
-v_edges = np.arange(-VMAX, VMAX + 1e-9, DV)
-rp_c = 0.5 * (rp_edges[:-1] + rp_edges[1:])
-rpar_c = 0.5 * (rpar_edges[:-1] + rpar_edges[1:])
-v_c = 0.5 * (v_edges[:-1] + v_edges[1:])
 
-
-def accumulate(phases, logM_min):
+def accumulate(phases, logM_min, rp_max, rpar_max, edges):
     """Histogram LOS pairwise velocities over real-space pairs, all phases."""
-    H = np.zeros((len(rp_c), len(rpar_c), len(v_c)))
-    r3d = float(np.sqrt(RP_MAX ** 2 + RPAR_MAX ** 2))
+    rp_edges, rpar_edges, v_edges = edges
+    H = np.zeros((len(rp_edges) - 1, len(rpar_edges) - 1, len(v_edges) - 1))
+    r3d = float(np.sqrt(rp_max ** 2 + rpar_max ** 2))
     for ph in phases:
         t0 = time.time()
         pos, vel, m_sel, box, z, Om0, H0 = MA.load_halos_min(ph, logM_min)
@@ -76,7 +75,7 @@ def accumulate(phases, logM_min):
             r_perp = np.sqrt(d[:, 0] ** 2 + d[:, 1] ** 2)
             dz = d[:, 2]
             dvz = (vel[i, 2] - vel[j, 2]) * np.sign(dz)   # r_par>=0 ordering
-            m = (r_perp < RP_MAX) & (np.abs(dz) < RPAR_MAX) & (np.abs(dvz) < VMAX)
+            m = (r_perp < rp_max) & (np.abs(dz) < rpar_max) & (np.abs(dvz) < VMAX)
             Hb, _ = np.histogramdd(
                 np.column_stack([r_perp[m], np.abs(dz)[m], dvz[m]]),
                 bins=(rp_edges, rpar_edges, v_edges))
@@ -88,15 +87,31 @@ def accumulate(phases, logM_min):
     return H
 
 
-def main(outdir, phases, logM_min):
+def main(outdir, phases, logM_min, rp_max, rpar_max, s_max):
     outdir = Path(outdir)
+    rp_edges = np.arange(0, rp_max + 1e-9, DRP)
+    rpar_edges = np.arange(0, rpar_max + 1e-9, DRPAR)
+    v_edges = np.arange(-VMAX, VMAX + 1e-9, DV)
+    rp_c = 0.5 * (rp_edges[:-1] + rp_edges[1:])
+    rpar_c = 0.5 * (rpar_edges[:-1] + rpar_edges[1:])
+    v_c = 0.5 * (v_edges[:-1] + v_edges[1:])
+
     tag = "-".join(f"{p:03d}" for p in phases)
-    cache = outdir / f"empirical_pdf_hist_ph{tag}.npz"
+    geom = "" if (rp_max, rpar_max) == (10.0, 30.0) else f"_rp{rp_max:g}_rpar{rpar_max:g}"
+    cache = outdir / f"empirical_pdf_hist{geom}_ph{tag}.npz"
+    # legacy cache (DRP=0.4 default geometry) from the first version
+    legacy = outdir / f"empirical_pdf_hist_ph{tag}.npz"
     if cache.is_file():
-        H = np.load(cache)["H"]
+        z = np.load(cache)
+        H, rp_c, rpar_c, v_c = z["H"], z["rp_c"], z["rpar_c"], z["v_c"]
         print(f"loaded cached histogram ({int(H.sum()):,} pairs)")
+    elif geom == "" and legacy.is_file():
+        z = np.load(legacy)
+        H, rp_c, rpar_c, v_c = z["H"], z["rp_c"], z["rpar_c"], z["v_c"]
+        print(f"loaded legacy cached histogram ({int(H.sum()):,} pairs)")
     else:
-        H = accumulate(phases, logM_min)
+        H = accumulate(phases, logM_min, rp_max, rpar_max,
+                       (rp_edges, rpar_edges, v_edges))
         np.savez(cache, H=H, rp_c=rp_c, rpar_c=rpar_c, v_c=v_c)
     print(f"total pairs in cylinder = {int(H.sum()):,}")
     emp = EmpiricalPDF(H, rp_c, rpar_c, v_c, DV)
@@ -108,20 +123,20 @@ def main(outdir, phases, logM_min):
     r_c, s_c, aH = meta["r"], meta["s"], meta["aH"]
     s_edges = meta["s_edges"]
 
-    keep = s_c <= 6.5            # stay interior to the r_perp<RP_MAX cylinder
+    keep = s_c <= s_max          # stay interior to the r_perp<rp_max cylinder
     sk = s_c[keep]
     edges_keep = s_edges[: keep.sum() + 1]
     xi_real, mm = SVA.build_inputs(r_c, s_edges[-1], xiR.mean(0), mom_avg,
                                    meta["r_xi"])
 
     def binned(pdf):             # y_max = histogram extent, for every PDF
-        return StreamingModel(xi_real, pdf, aH=aH, y_max=RPAR_MAX,
+        return StreamingModel(xi_real, pdf, aH=aH, y_max=rpar_max,
                               n_y=1200).multipoles_binned(edges_keep, ell_max=4)
     mp = {"emp": binned(emp), "NIG": binned(NIGPDF(mm)),
           "SkewT": binned(SkewTPDF(mm)), "Gauss": binned(GaussianPDF(mm))}
 
-    print(f"\naH={aH:.3f}  y_max={RPAR_MAX}  phases={phases}  "
-          f"(bin-averaged model multipoles)")
+    print(f"\naH={aH:.3f}  y_max={rpar_max}  phases={phases}  "
+          f"cylinder rp<{rp_max}, rpar<{rpar_max}  (bin-averaged model multipoles)")
     print(f"\n{'s':>6} | {'xi0_meas':>9} {'emp':>9} {'NIG':>9} {'SkewT':>9} "
           f"| {'xi2_meas':>9} {'emp':>9} {'NIG':>9} {'SkewT':>9} {'Gauss':>9}")
     for i in range(len(sk)):
@@ -142,7 +157,11 @@ def main(outdir, phases, logM_min):
     P = H / np.maximum(H.sum(axis=2, keepdims=True) * DV, 1e-300)
     print(f"{'rp':>5} {'rpar':>5} | {'mean_h':>8} {'mean_p':>8} | {'std_h':>7} {'std_p':>7} "
           f"| {'g1_h':>6} {'g1_p':>6} | {'g2_h':>6} {'g2_p':>6} | npairs")
-    for (irp, irpar) in [(2, 2), (2, 10), (5, 5), (10, 4), (10, 20), (20, 10), (24, 40)]:
+    n_rp, n_rpar = len(rp_c), len(rpar_c)
+    probe = [(2, 2), (2, n_rpar // 3), (5, 5), (n_rp // 2, 4),
+             (n_rp // 2, 2 * n_rpar // 3), (4 * n_rp // 5, n_rpar // 3),
+             (n_rp - 1, n_rpar - 1)]
+    for (irp, irpar) in probe:
         rp, rpar = rp_c[irp], rpar_c[irpar]
         p, n = P[irp, irpar], H[irp, irpar].sum()
         if n < 100:
@@ -163,5 +182,12 @@ if __name__ == "__main__":
                     default="data/measurements/abacus_c000_z0p2_fine_M13p0")
     ap.add_argument("--phases", default="0,1", help="comma list, e.g. '0,1'")
     ap.add_argument("--logM_min", type=float, default=13.0)
+    ap.add_argument("--rp_max", type=float, default=10.0,
+                    help="cylinder r_perp extent [Mpc/h]")
+    ap.add_argument("--rpar_max", type=float, default=30.0,
+                    help="cylinder |r_par| extent = y_max [Mpc/h]")
+    ap.add_argument("--s_max", type=float, default=6.5,
+                    help="compare multipole bins with s_c <= s_max")
     a = ap.parse_args()
-    main(a.outdir, [int(x) for x in a.phases.split(",")], a.logM_min)
+    main(a.outdir, [int(x) for x in a.phases.split(",")], a.logM_min,
+         a.rp_max, a.rpar_max, a.s_max)

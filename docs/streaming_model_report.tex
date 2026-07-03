@@ -71,7 +71,11 @@ quasi-linear (large) scales---and its stronger, more leptokurtic FoG
 (quadrupole flipped \emph{positive} at $s\lesssim5\Mpch$) is reproduced to
 $\sim4\%$ at $s=2\text{--}6\Mpch$, with only the deepest FoG
 ($s\lesssim2\Mpch$) remaining the genuine four-moment-closure breakdown, as
-the Abacus empirical-PDF test confirms. It was the Abacus volume that exposed
+the Abacus empirical-PDF test confirms; extended through the
+FoG\,$\to$\,quasi-linear transition it shows NIG has no measurable closure
+error left at $s=6$--$10\Mpch$, and a constant-$\lambda$ GH recalibration
+fails a cross-simulation transfer test there, leaving NIG the zero-tuning
+default. It was the Abacus volume that exposed
 the comparison-side binning artefacts: the historical ``sub-percent DEGRACE
 monopole'' was two of them cancelling (geo-centred $\xi(r)$ input vs
 centre-evaluated output), and the honest, consistently-compared accuracy is
@@ -419,7 +423,9 @@ $>$\,four-moment floor. The same test run on AbacusSummit
 (\S\ref{sec:abacus-fog}), with $3.6\times10^7$ pairs and a stronger FoG,
 reproduces $\xi_0$ to $\lesssim0.9\%$ and $\xi_2$ to a few percent down to
 $s\simeq1.1\Mpch$ --- where NIG is off by $+61\%$ --- so the conclusion is not
-specific to one simulation.
+specific to one simulation; extended to a wider cylinder it also brackets the
+FoG\,$\to$\,quasi-linear transition and shows NIG has \emph{no measurable}
+closure error left there (\S\ref{sec:abacus-fog}).
 
 \section{A better velocity PDF: the generalised hyperbolic family}
 \label{sec:gh}
@@ -750,15 +756,15 @@ scale-dependence emphasised by Kuruvilla \& Porciani (2018). The full GHD lets
 this fifth parameter vary; the only cost is that, away from $\lambda=-1/2$, the
 shape match $(\gamma_1,\gamma_2)\to(\zeta,\rho)$ has no closed form.
 
-\emph{Scope note.} The $\chi^2$ values in this section pre-date the
-estimator-consistent comparison of \S\ref{sec:binavg} (they are
-centre-evaluated, self-consistently for every $\lambda$ choice, so the
-\emph{rankings} are unaffected); with the consistent comparison NIG's own
+\emph{Scope note.} The per-cell and $\lambda(r)$ $\chi^2$ values in this
+section pre-date the estimator-consistent comparison of \S\ref{sec:binavg}
+(they are centre-evaluated, self-consistently for every $\lambda$ choice, so
+the \emph{rankings} are unaffected); with the consistent comparison NIG's own
 baseline improves ($\chi^2/\mathrm{ndof}$ $71\to42$ at $\log_{10}M\ge13$,
-Table~\ref{tab:massbins}), so the absolute margin a tuned $\lambda$ can add is
-smaller than the numbers below suggest. The recalibration has not been
-repeated: it could only \emph{strengthen} the section's conclusion that the
-scale-dependent $\lambda(r)$ is not worth it.
+Table~\ref{tab:massbins}). The \emph{constant}-$\lambda$ case has since been
+recalibrated from scratch on the consistent comparison and put through a
+cross-simulation transfer test (\S\ref{sec:lamtransfer}); it fails the
+transfer, which strengthens this section's conclusion.
 
 \paragraph{Calibration.} We fit $\lambda(r_\perp,r_\parallel)$ from the measured
 LOS velocity PDF: in each separation cell we minimise
@@ -818,12 +824,73 @@ $\chi^2/\mathrm{ndof}$, and on the out-of-distribution fRn1 sample $\lambda(r)$
 is \emph{worse} than the constant (full $27$ vs $22$; dip $17$ vs $5$). Winning
 only where it was tuned is the signature of fitting per-sample noise.
 
-\paragraph{Recommendation.} Use a single constant $\lambda$ (refit per
-sample/gravity), with NIG ($\lambda=-1/2$, analytic, zero tuning) as the safe
-default. A scale-dependent $\lambda(r)$ is not worth the extra parameter: the
-constant already removes $\sim70$--$90\%$ of NIG's $\xi_2$ $\chi^2$ across
-samples, and what remains is the genuine $>$\,four-moment floor, not something a
-smooth $\lambda(r)$ can absorb.
+\paragraph{Recommendation.} Use NIG ($\lambda=-1/2$, analytic, zero tuning).
+A constant $\lambda$ refit \emph{in-sample} still removes much of NIG's
+remaining FoG-median residual on the calibration sample, but the post-fix
+transfer test below (\S\ref{sec:lamtransfer}) shows the preferred $\lambda$ is
+\emph{simulation-specific}: calibrated on DEGRACE (by PDF shape or by
+$\xi_2$), it makes AbacusSummit \emph{worse} than NIG. A scale-dependent
+$\lambda(r)$ is doubly not worth it.
+
+\subsection{Post-fix recalibration and the cross-simulation transfer test}
+\label{sec:lamtransfer}
+
+With the estimator-consistent comparison in place (\S\ref{sec:binavg}) we
+recalibrated the \emph{constant} $\lambda$ from scratch, two independent ways,
+and subjected both to the strongest available generalisation test: transfer to
+AbacusSummit (different $N$-body code, halo finder, cosmology, redshift, and a
+much stronger FoG) with \emph{no} refitting. GH evaluation uses
+\texttt{TabulatedGHPDF} (coarse-grid shape solve, exact local first two
+moments, NIG fallback off-grid); its $\lambda=-1/2$ limit reproduces the
+analytic \texttt{NIGPDF} to $0.37\%$ of the measured $\xi_2$, validating the
+deployment path.
+
+\emph{(a) Shape-calibrated.} Minimising the $N_{\rm pair}$-weighted total
+$D(\mathrm{emp}\,\|\,\mathrm{GH}(\lambda))$ over the DEGRACE histogram cells
+(no $\xi_2$ information) gives $\lambda^\ast=+0.18$ over all $1357$
+well-populated cells and $+0.14$ over the transition-focused subset
+($2\le r_{3\mathrm{D}}\le15\Mpch$, $628$ cells)---mutually consistent, but the
+KL gain over NIG is only $1$--$2\%$: at fixed four moments the fifth parameter
+barely improves the \emph{shape} fit.
+
+\emph{(b) Observable-calibrated on DEGRACE.} Scanning the full-range $\xi_2$
+$\chi^2/\mathrm{ndof}$ (bin-averaged, 100-box errors) over $\lambda$ gives a
+clear in-sample optimum: $42.1$ (NIG) $\to17.4$ near
+$\lambda^\ast\simeq+0.3$--$0.4$. The gain is concentrated in the FoG median
+($18.5\%\to10$--$15\%$); the transition bins ($s=5$--$10$, all
+$\lesssim1.5\%$) and $\chi^2(s>5)\simeq5$ do not move---they are already at
+the floor.
+
+\emph{Transfer.} Applied unchanged to AbacusSummit \texttt{c000}
+($\log_{10}M\ge13$):
+\begin{center}
+\begin{tabular}{l cc cc}
+\toprule
+ & \multicolumn{2}{c}{DEGRACE (calibration)} &
+   \multicolumn{2}{c}{AbacusSummit (transfer)} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+ & $\chi^2_{s>5}$ & FoG med & $\chi^2_{s>5}$ & FoG med \\
+\midrule
+NIG ($\lambda=-1/2$)                & $5.0$ & $18.5\%$ & $\mathbf{4.8}$ & $\mathbf{4.0\%}$ \\
+GH $\lambda=+0.18$ (shape-cal.)     & $5.0$ & $14.2\%$ & $27.4$ & $28.2\%$ \\
+GH $\lambda=+0.30$ ($\xi_2$-cal.)   & $5.2$ & $10.2\%$ & $38.4$ & $29.4\%$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+Both calibrated $\lambda$'s make Abacus dramatically \emph{worse} than
+NIG---the FoG median inflates $4\%\to28$--$29\%$ and the zero-crossing region
+is badly distorted---while buying only a marginal $s>8$ improvement
+($\chi^2$ $4.4\to2.8$--$3.8$). The constant $\lambda$ is therefore encoding
+DEGRACE-specific small-scale velocity structure (its PM code under-resolves
+the FoG, favouring $\lambda\simeq+0.2$), not transferable physics: the
+high-resolution, more leptokurtic Abacus FoG prefers NIG itself. Combined with
+the extended empirical-PDF test (\S\ref{sec:abacus-fog}: no measurable
+four-moment-closure error at $s=6$--$10\Mpch$), the conclusion for the
+FoG\,$\to$\,quasi-linear transition is that it is \emph{already solved} by
+NIG at the accuracy the inputs and measurement support; the remaining shape
+headroom lives exclusively in the deep FoG ($s\lesssim2.5\Mpch$) and requires
+$>$\,four-moment information (a measured/emulated PDF, or a mixture family
+matched to fifth/sixth moments), not a tuned class index.
 
 \begin{figure}[h]
 \centering
@@ -1082,6 +1149,20 @@ cross-validates the moment pipeline independently: the LOS moments projected
 from the \texttt{PairVel.jl} $c_{ij}$ agree with the histogram's own
 mean/dispersion/skewness/kurtosis to $\sim1$--$2\%$ cell by cell.
 
+\paragraph{Extension through the transition: nothing measurable left at
+$s=6$--$10\Mpch$.} Enlarging the cylinder to $r_\perp<15$,
+$r_\parallel<40\Mpch$ ($9.0\times10^7$ pairs) extends the identity test
+through the FoG\,$\to$\,quasi-linear transition. There the NIG residuals
+($-2.6\%$, $+0.2\%$, $+0.3\%$ in $\xi_2$ at $s=6.2, 7.9, 10.1\Mpch$;
+$\lesssim0.4\%$ of $\xi_0$) sit \emph{at or below} the empirical PDF's own
+accuracy ($-4.5\%$, $-1.6\%$, $-0.8\%$, its cell-smoothing floor): the
+four-moment closure has no measurable error left at the transition, and
+further PDF-shape improvements have nothing to recover there (confirmed
+independently by the constant-$\lambda$ transfer test,
+\S\ref{sec:lamtransfer}). The measurable closure failure is confined to
+$s\lesssim2.5\Mpch$, where the empirical PDF holds $5$--$14\%$ against NIG's
+$+61/+37/+10\%$ at $s=1.1/1.4/1.8\Mpch$.
+
 \paragraph{The model tracks the sign---so it is not a measurement bug.} The
 stronger AbacusSummit FoG is large enough to flip the small-scale quadrupole
 \emph{positive} ($\xi_2>0$ for $s\lesssim5\Mpch$), whereas the weaker DEGRACE FoG
@@ -1149,14 +1230,25 @@ bias: NIG improves the $\xi_2$ fit over the skew-t by $\sim17$--$29\times$ in
 $\chi^2/\mathrm{ndof}$ for the well-populated samples and is statistically tied
 only at the shot-noise-limited $\log_{10}M\ge14$ cut. The NIG/GH PDF is now
 implemented in \texttt{liulu} as a drop-in \texttt{VelocityPDF}
-(\S\ref{sec:gh}) and is the recommended default. Pushing further with a
-\emph{scale-dependent} class index $\lambda(r)$ does \emph{not} pay off:
-calibrated either on the PDF shape or directly on the $\xi_2$ observable
-(\S\ref{sec:lambdar}), it at best ties a single tuned constant $\lambda$
-in-sample and then fails to generalise across bias and to modified gravity --
-the textbook signature of overfitting. The robust ladder is therefore NIG
-(analytic, zero-tuning) $\to$ a single tuned constant-$\lambda$ GHD $\to$ a
-measured-PDF emulator for the last percent.
+(\S\ref{sec:gh}) and is the recommended default. Pushing further with the GH
+class index does \emph{not} pay off, at either level of ambition. A
+\emph{scale-dependent} $\lambda(r)$, calibrated either on the PDF shape or
+directly on the $\xi_2$ observable (\S\ref{sec:lambdar}), at best ties a
+single tuned constant $\lambda$ in-sample and then fails to generalise across
+bias and to modified gravity. And the \emph{constant} $\lambda$ itself,
+recalibrated on the estimator-consistent comparison and transferred across
+simulations (\S\ref{sec:lamtransfer}), fails the harder test: DEGRACE-calibrated
+$\lambda\simeq+0.2$--$0.3$ (by shape or by $\xi_2$) makes AbacusSummit
+\emph{worse} than NIG ($\chi^2_{s>5}$ $4.8\to27$--$38$; FoG median
+$4\%\to28$--$29\%$)---the preferred class index encodes simulation-specific
+small-scale velocity structure, the textbook signature of (in-sample)
+overfitting. Meanwhile the extended empirical-PDF test shows NIG has no
+measurable closure error left at the FoG\,$\to$\,quasi-linear transition
+($s=6$--$10\Mpch$). The robust ladder is therefore short: NIG (analytic,
+zero-tuning) $\to$ a measured/emulated
+$\mathcal{P}(\vlos|r_\perp,r_\parallel)$ (or a $>$\,four-moment mixture
+family) for the deep FoG, $s\lesssim2.5\Mpch$---the only regime with
+genuine shape headroom left.
 
 Finally, an independent cross-validation on 25 AbacusSummit \texttt{c000} boxes
 (\S\ref{sec:abacus}; $200\,(\mathrm{Gpc}/h)^3$, Planck cosmology, $z=0.2$)

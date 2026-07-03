@@ -68,38 +68,48 @@ as the Abacus empirical-PDF test confirms.
 
 ![Quadrupole across mass cuts, LCDM](img/pdf_comparison_massbins_LCDM.png)
 
-## Is a scale-dependent $\lambda$ worth it?
+## Is a tuned $\lambda$ (constant or scale-dependent) worth it?
 
-**No.** This was tested two independent ways and both agree.
+**No — at either level of ambition.**
 
-*Calibrating on the PDF shape* (per-cell KL divergence) actually loses to a
-well-chosen constant $\lambda$: the per-cell $\lambda(r)$ lands at
-$\chi^2/\mathrm{ndof}=35$ versus $21$ for a constant $\lambda\simeq0.5$, both far
-below NIG's $71$.
+*Scale-dependent $\lambda(r)$*: calibrated on the PDF shape (per-cell KL) it
+loses to a well-chosen constant; calibrated on the $\xi_2$ observable it nudges
+ahead only in-sample and fails to generalise across mass cuts and to $f(R)$ —
+the slope has no consistent sign and the out-of-distribution sample gets
+*worse*. (These $\chi^2$ values pre-date the estimator-consistent comparison,
+self-consistently for every $\lambda$, so the ranking stands.)
 
 ![Scale-dependent vs constant lambda (PDF-shape calibration)](img/lambda_improvement.png)
 
-*Calibrating on the $\xi_2$ observable itself* lets a scale-dependent
-$\lambda(r)=a+b\ln r$ nudge ahead **in-sample** (LCDM $\log_{10}M\ge13$:
-$20.7$ vs $21.7$ full, and a real ~30% gain in the dip). But it **does not
-generalise**: refit independently across four masses and on $f(R)$, the slope
-$b$ has no consistent sign, the full-range gains are all $\lesssim1$ in
-$\chi^2/\mathrm{ndof}$, and on the out-of-distribution $f(R)$ sample $\lambda(r)$
-is *worse* than the constant — the signature of overfitting.
-
-(The $\chi^2$ values in this comparison pre-date the estimator-consistent
-comparison — self-consistently for every $\lambda$, so the ranking stands;
-NIG's own consistent baseline is better still, $71\to42$, leaving even less
-for a tuned $\lambda$ to recover.)
-
 ![Observable-calibrated lambda across samples](img/lambda_xi2_calibration.png)
+
+*Constant $\lambda$*, recalibrated from scratch on the estimator-consistent
+comparison, fails the harder **cross-simulation transfer test**
+(`scripts/calibrate_gh_lambda_const.py`): calibrated on DEGRACE by PDF shape
+($\lambda^\ast\simeq+0.15$, a mere 1–2% KL gain over NIG) or by $\xi_2$
+($\lambda^\ast\simeq+0.3$, in-sample $\chi^2$ 42→17), and transferred
+unchanged to AbacusSummit, it makes Abacus **worse than NIG**:
+$\chi^2(s>5)$ 4.8→27–38 and the FoG median 4%→28–29%. The preferred class
+index encodes simulation-specific small-scale velocity structure, not
+transferable physics.
+
+Meanwhile the **extended empirical-PDF test** (cylinder to
+$r_\perp<15$, $r_\parallel<40\,\mathrm{Mpc}/h$, $9\times10^7$ pairs) shows NIG
+has *no measurable closure error left* at the FoG → quasi-linear transition:
+its $\xi_2$ residuals at $s=6$–$10\,\mathrm{Mpc}/h$ (−2.6/+0.2/+0.3%) sit at
+or below the empirical PDF's own cell-smoothing floor (−4.5/−1.6/−0.8%). The
+only regime with genuine shape headroom is the deep FoG
+($s\lesssim2.5\,\mathrm{Mpc}/h$), and recovering it needs more than four
+moments (a measured/emulated PDF or a mixture family), not a tuned $\lambda$.
 
 ## Bottom line
 
 !!! success "Recommended velocity-PDF ladder"
-    **NIG** (analytic, zero-tuning) → a single tuned **constant-$\lambda$** GHD →
-    a measured-PDF emulator for the last percent. A scale-dependent $\lambda(r)$
-    is not worth the extra parameter.
+    **NIG** (analytic, zero-tuning) → a measured/emulated
+    $\mathcal{P}(v_\parallel|r_\perp,r_\parallel)$ (or a $>$4-moment mixture)
+    for the deep FoG only. A tuned $\lambda$ — constant or scale-dependent —
+    wins in-sample and fails to transfer across simulations; NIG already
+    saturates the measurable accuracy at $s\gtrsim2.5\,\mathrm{Mpc}/h$.
 
 !!! warning "And always compare estimator-consistently"
     `multipoles_binned(s_edges)` against binned measurements; pair-weighted

@@ -69,10 +69,14 @@ and multipoles $\xi_0,\xi_2,\xi_4$. Entry point: `from liulu import StreamingMod
 
 ## Velocity PDF — settled recommendation
 
-Use **`NIGPDF`** (analytic, zero-tuning, best four-moment shape). Then a single
-tuned **constant-$\lambda$** GHD; then a measured-PDF emulator. A
-**scale-dependent $\lambda(r)$ is not worth it** — it overfits (wins in-sample,
-fails to generalise across bias and gravity). Evidence: [Validation](validation.md).
+Use **`NIGPDF`** (analytic, zero-tuning, best four-moment shape). Do **not**
+tune the GH class index: a constant $\lambda$ calibrated on one simulation
+(by PDF shape *or* by $\xi_2$) **fails to transfer** to another (DEGRACE-tuned
+$\lambda\simeq+0.2$–$0.3$ makes AbacusSummit worse than NIG), and a
+scale-dependent $\lambda(r)$ additionally overfits within a simulation. NIG
+already saturates the measurable accuracy at $s\gtrsim2.5$ Mpc/$h$ (empirical-PDF
+identity test); the only genuine headroom is the deep FoG, which needs a
+measured/emulated PDF or $>$4 moments. Evidence: [Validation](validation.md).
 
 ## Where things live
 
