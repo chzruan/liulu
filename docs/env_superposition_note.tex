@@ -1,0 +1,370 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\newcommand{\Mpch}{\,\mathrm{Mpc}/h}
+\newcommand{\kms}{\,\mathrm{km\,s^{-1}}}
+\newcommand{\vlos}{v_{\parallel}}
+\newcommand{\eps}{\varepsilon}
+
+\title{Environmental superposition and the pairwise-velocity PDF:\\
+towards a density-conditioned streaming model}
+\author{C.-Z.\ Ruan}
+\date{2026-07-03 --- physics note (exploratory; companion to
+\texttt{streaming\_model\_report.tex})}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+The \texttt{liulu} validation programme established that the streaming
+framework is exact and that its only measurable failure is the four-moment
+velocity-PDF closure in the deep Fingers-of-God ($s\lesssim2.5\Mpch$), whose
+origin is a \emph{mixture}: at fixed pair separation, the line-of-sight
+pairwise-velocity PDF superposes environments with very different mean infall
+and dispersion. This note collects the evidence, sets out the exact
+pair-partition formalism that any conditioning variable inherits, develops the
+variance--mean-mixture algebra that explains \emph{why} the NIG works and
+where it must fail, connects to the density-split literature
+(Paillas et al.\ 2021; Gon \& Cai 2025), and proposes a concrete measurement
+and modelling programme on AbacusSummit: condition the pairwise-velocity PDF
+on local density, test per-environment Gaussianity \emph{at small separations}
+(the regime the literature has not probed), and replace the NIG's ad-hoc
+inverse-Gaussian mixing density with the measured environment distribution.
+The end-goal is a deep-FoG closure that transfers across simulations because
+its mixing density is predicted, not fitted --- precisely where the tuned GH
+class index failed.
+\end{abstract}
+
+\section{Purpose and scope}
+
+The validation report answers ``is the streaming model implemented correctly
+and where does it break?''. This note asks the next question: \emph{what is
+the physically correct closure for the pairwise-velocity PDF in the regime
+where four moments are not enough} ($s\lesssim2.5\Mpch$), and how should it be
+built so that it (i) transfers across simulations/cosmologies and (ii) slots
+into the halo-occupation (HOD) composition for galaxy clustering. Nothing here
+is implemented yet; \S\ref{sec:tests} lists the measurements that would
+confirm or kill each hypothesis.
+
+\section{Evidence assembled so far}
+\label{sec:evidence}
+
+From the validation report (all with the estimator-consistent comparison):
+
+\begin{enumerate}
+\item \textbf{The framework is exact; only the PDF shape fails, and only in
+the deep FoG.} Fed the empirically measured
+$\mathcal{P}(\vlos|r_\perp,r_\parallel)$, the streaming integral reproduces
+the AbacusSummit multipoles to $\lesssim1\%$ in $\xi_0$ and a few percent in
+$\xi_2$ down to $s\simeq1.1\Mpch$. The four-moment NIG matches everything at
+$s\gtrsim2.5\Mpch$ (at the measurement floor through the
+FoG$\to$quasi-linear transition) but over-predicts the deep-FoG $\xi_2$ by
+$+61/+37\%$ at $s=1.1/1.4\Mpch$.
+\item \textbf{The global PDF is strongly leptokurtic and skewed at small
+separations} ($\gamma_2\simeq4$--$5$, $\gamma_1\simeq-1$ projected along the
+LOS for $\log_{10}M\ge13$ AbacusSummit haloes), while its \emph{bulk} is well
+captured by semi-heavy-tailed families.
+\item \textbf{Mass is not the mixing variable.} Narrowing the halo-mass
+selection \emph{lowers} the dispersion but \emph{raises} the small-$r$ radial
+excess kurtosis ($\kappa_r$: $5.2\to10.4$ going from $M\ge10^{13}$ to
+$[10^{13},10^{13.5}]$; $8.9\to12.6$ for the next half-decade). At fixed mass
+the pair population still superposes disparate kinematic states --- the
+mixing is \emph{environmental}, not a mass effect. (This also means per-mass
+components in an HOD composition are \emph{not} easier targets for a
+four-moment closure.)
+\item \textbf{The best four-moment family is itself a variance--mean
+mixture.} The NIG --- a Gaussian whose variance is inverse-Gaussian
+distributed --- decisively beats the skew-$t$ exactly where the mixture
+matters, which is a strong hint that the \emph{mixture structure}, not the
+specific mixing law, is the right organising principle.
+\item \textbf{Compressed mixing shapes do not transfer.} The GH class index
+$\lambda$ (one number summarising the mixing density's shape) calibrated on
+DEGRACE --- by PDF shape or by $\xi_2$ --- makes AbacusSummit \emph{worse}
+than NIG. Whatever closure replaces NIG must get its mixing density from
+measurable, simulation-specific ingredients rather than from a fitted shape
+parameter.
+\end{enumerate}
+
+\section{Formalism}
+\label{sec:formalism}
+
+\subsection{Exact pair partitions and commutation with the streaming
+integral}
+
+Let each real-space pair carry a label $\eps$ (host-mass pair, local density,
+web type, \dots) with pair-weighted distribution $q(\eps|r)$, real-space
+correlation $\xi(r|\eps)$ and conditional velocity PDF
+$\mathcal{P}(\vlos|r_\perp,r_\parallel,\eps)$. Pair counts partition exactly,
+so
+\begin{equation}
+\bigl[1+\xi(r)\bigr]\,\mathcal{P}(\vlos|\mathbf r)
+= \int\!\mathrm{d}\eps\; w(\eps)\,
+  \bigl[1+\xi(r|\eps)\bigr]\,\mathcal{P}(\vlos|\mathbf r,\eps),
+\label{eq:partition}
+\end{equation}
+with $w(\eps)$ the label distribution of the \emph{tracer} pairs at infinite
+separation (for a mass partition, $w_{ab}=f_af_b$ with number fractions
+$f_a$; for an environment label attached to pairs, $w$ absorbs into the
+definition of $q$). Because the streaming integral is linear in
+$[1+\xi]\mathcal{P}$,
+\begin{equation}
+1+\xi^s(s_\perp,s_\parallel)
+= \int\!\mathrm{d}\eps\; w(\eps)\,\bigl[1+\xi^s(s_\perp,s_\parallel|\eps)\bigr]:
+\label{eq:commute}
+\end{equation}
+\emph{the streaming model commutes with any real-space pair partition.} One
+may equivalently run one integral with the mixture PDF of
+Eq.~\eqref{eq:partition} or one integral per component and sum --- identical
+by construction. Two practical corollaries: (i) the conditioning variable
+only ever needs to exist \emph{inside the model} (it is integrated out;
+nothing needs to be observable), which distinguishes this use of environment
+from observational density-split statistics; (ii) for the HOD application the
+same identity composes galaxy pair counts over host-mass pairs, with
+satellite/intra-halo velocity convolutions entering per component.
+
+\subsection{Variance--mean mixtures: why NIG works, where it must fail}
+\label{sec:vmm}
+
+Suppose the \emph{component} PDFs are Gaussian,
+$\mathcal{P}(\vlos|\mathbf r,\eps)=\mathcal{N}\!\bigl(v;\,m(\mathbf r,\eps),
+\sigma^2(\mathbf r,\eps)\bigr)$ --- the hypothesis to be tested at small $r$
+(\S\ref{sec:tests}). Writing $\langle\cdot\rangle$ for the pair-weighted
+average over $\eps$ at fixed $\mathbf r$ and $\Delta m=m-\langle m\rangle$,
+the mixture's central moments are
+\begin{align}
+\mu_2 &= \langle\sigma^2\rangle + \langle\Delta m^2\rangle,\\
+\mu_3 &= \langle\Delta m^3\rangle + 3\,\langle\Delta m\,\sigma^2\rangle,\\
+\mu_4 &= \langle\Delta m^4\rangle + 6\,\langle\Delta m^2\sigma^2\rangle
+        + 3\,\langle\sigma^4\rangle,
+\end{align}
+so that even with a symmetric $m$-distribution the mixture is leptokurtic,
+\begin{equation}
+\gamma_2\,\mu_2^2 \;\supset\; 3\,\mathrm{Var}(\sigma^2),
+\qquad
+\gamma_1\,\mu_2^{3/2} \;\supset\; 3\,\mathrm{Cov}(\Delta m,\sigma^2),
+\label{eq:mixmoments}
+\end{equation}
+and skewed as soon as mean infall correlates with dispersion --- denser
+environments infall faster \emph{and} are hotter, giving
+$\mathrm{Cov}(\Delta m,\sigma^2)<0$ for the $r_\parallel\ge0$ ordering:
+exactly the measured $\gamma_1<0$, $\gamma_2>0$.
+
+The generalised hyperbolic family is the special case in which (i) the mean
+is \emph{affine} in the mixing variance, $m=\mu+\beta p$, and (ii) the
+variance $p$ follows a generalised-inverse-Gaussian (GIG) law; NIG is
+$\lambda=-1/2$. Empirically both structural assumptions are roughly right:
+across environments the mean infall and the dispersion are both monotone in
+local density (Paillas et al.\ 2021 measure $+131\to-64\kms$ across density
+quintiles at $r=15\Mpch$; Gon \& Cai 2025 find
+$\sigma(r|\delta)\simeq\sigma_A(r)(1+\delta)^{\alpha}+\sigma_B$ with
+$\alpha\simeq1$), so $m$ is approximately affine in $\sigma^2$ along the
+one-parameter environment sequence. \textbf{This is, in our reading, the
+physical reason NIG is the best four-moment family for this problem.} By the
+same token its residual deep-FoG error is a statement that the \emph{true
+pair-weighted mixing density $q$ at $r\lesssim2.5\Mpch$ is not exactly GIG}
+(and/or the affine $m$--$\sigma^2$ relation and component Gaussianity degrade
+there). The failed $\lambda$ transfer says the deviation is
+simulation-specific --- as a physical $q$ would be, since it inherits the
+small-scale density PDF and the $\sigma(r,\delta)$ relation of each
+simulation.
+
+The modelling proposal follows directly: \emph{keep the variance--mean
+mixture, replace the fitted GIG by the measured (or predicted) environment
+distribution},
+\begin{equation}
+\mathcal{P}(\vlos|\mathbf r)
+= \int\!\mathrm{d}\delta\; q(\delta|\mathbf r)\,
+  \mathcal{N}\!\bigl(v;\, m(\mathbf r,\delta),\, \sigma^2(\mathbf r,\delta)\bigr),
+\label{eq:physmix}
+\end{equation}
+with $q(\delta|\mathbf r)\propto p(\delta)\,[1+\xi(r|\delta)]$ the
+pair-weighted density distribution. All three ingredients are measurable per
+simulation and, plausibly, smooth/quasi-universal enough to emulate
+(\S\ref{sec:hyp}, H3).
+
+\section{Relation to prior work}
+\label{sec:prior}
+
+\begin{description}
+\item[Halo-model superpositions.] Sheth (1996) and Sheth \& Diaferio (2001)
+built pairwise-velocity distributions as halo-model superpositions (virial
+motions + halo--halo terms); Tinker (2007) assembled a full HOD streaming
+model on that scaffolding. Our Eq.~\eqref{eq:partition}--\eqref{eq:commute}
+is the same logic with the partition label kept abstract; the evidence of
+\S\ref{sec:evidence} (item 3) says the load-bearing label at fixed tracer
+selection is environment, not host mass.
+\item[GH/NIG for streaming.] Kuruvilla \& Porciani (2018) advocated the GH
+family on shape grounds. \S\ref{sec:vmm} supplies the physical
+interpretation of its mixing structure and a reason to promote the mixing
+density from fitted to measured.
+\item[Density-split RSD (Paillas, Cai, Padilla \& S\'anchez 2021,
+arXiv:2101.09854).] Quintiles of the galaxy density smoothed with a
+$15\Mpch$ top-hat at random query points; cross-correlations of each
+quintile with the galaxy field; a Gaussian streaming model \emph{per
+quintile} is nearly exact where the global-2PCF GSM fails below
+$\sim20\Mpch$, because \emph{per-quintile velocity distributions are close to
+Gaussian} (skewness $\lesssim0.3$). Payoff: $\sim30\%$ tighter $f\sigma_{12}$
+and $\sim6\times$ tighter Alcock--Paczynski than the standard 2PCF.
+\item[Density-split pairwise velocities (Gon \& Cai 2025,
+arXiv:2505.00608).] Conditioning pairwise velocities on the halo-local
+density ($25\Mpch$ top-hat), the conditional
+$\mathcal{P}(v|r,\delta_h)$ is near-Gaussian per bin while the global PDF is
+not; conditional means follow linear theory with conditional correlation
+functions; six density bins converge; treating the sub-distributions as
+signal yields $2$--$10\times$ information gains over $r=25$--$150\Mpch$.
+\end{description}
+
+Both density-split papers demonstrate the central mechanism ---
+\emph{fixed-environment near-Gaussianity} --- but at $r\gtrsim15$--$25\Mpch$
+with smoothing scales of the same order. Our problem regime is
+$r\lesssim5\Mpch$: separations \emph{below} their smoothing radii, where the
+FoG tails are generated by structure the $15$--$25\Mpch$ filters average
+over. Whether fixed-environment Gaussianity survives there, and for which
+conditioning variable, is the open question this programme targets; the
+payoff is confined to (but decisive in) the deep FoG, since NIG already
+saturates the measurable accuracy at $s\gtrsim2.5\Mpch$.
+
+\section{Hypotheses}
+\label{sec:hyp}
+
+\begin{description}
+\item[H1 (small-$r$ component Gaussianity).] For a well-chosen pair
+environment $\delta_R$ (\S\ref{sec:tests}, M1), the conditional
+$\mathcal{P}(\vlos|\mathbf r,\delta_R)$ at $r\lesssim5\Mpch$ has
+$|\gamma_1|\lesssim0.3$ and $\gamma_2\lesssim1$ per slice --- i.e.\ the
+global $\gamma_2\simeq4$--$5$ is mostly mixture variance
+(Eq.~\ref{eq:mixmoments}), not intrinsic component non-Gaussianity.
+\emph{Falsifier:} slices as leptokurtic as the mixture (as happened for
+mass slicing) $\Rightarrow$ density is the wrong variable at small $r$; try
+M5 alternatives.
+\item[H2 (mixing shape explains NIG, and its residual).] The pair-weighted
+mixing density of the component variance, $q(\sigma^2|\mathbf r)$
+reconstructed from M2, is GIG-like in the bulk (explaining NIG's success)
+with simulation-specific tails; inserting the \emph{measured} $q$ into
+Eq.~\eqref{eq:physmix} closes most of the remaining deep-FoG $\xi_2$ error
+($+61/+37\%\to\lesssim10\%$ at $s=1.1/1.4\Mpch$, i.e.\ toward the empirical
+PDF's own floor).
+\item[H3 (transferability).] The conditional relations $m(\mathbf r,\delta)$
+and $\sigma(\mathbf r,\delta)$ are quasi-universal across simulations once
+expressed in suitable variables (cf.\ Gon \& Cai's
+$\sigma_A(r)(1+\delta)^\alpha+\sigma_B$; conditional linear-theory means),
+while the cosmology/code dependence is carried by $p(\delta)$ and
+$\xi(r|\delta)$ --- so the density-conditioned closure transfers
+DEGRACE$\leftrightarrow$AbacusSummit where the fitted $\lambda$ did not.
+\item[H4 (mass decouples at fixed environment).] At fixed $\delta_R$ the
+residual mass dependence of the component moments is smooth and weak; in the
+HOD composition, mass then enters mainly through the pair weights
+$f_af_b[1+\xi_{ab}]$, and a coarse mass binning suffices (consistent with the
+narrow-bin kurtosis result).
+\end{description}
+
+\section{Proposed measurements (AbacusSummit, existing infrastructure)}
+\label{sec:tests}
+
+\begin{description}
+\item[M1: pair environment.] Define $\delta_R$ from the halo catalogue
+(number density is the only field in the reduced files; Gon \& Cai likewise
+used haloes) smoothed with a top-hat/Gaussian of radius $R$, evaluated at the
+\emph{pair midpoint}; record it per pair during the cylinder pair enumeration
+(one extra column in \texttt{empirical\_pdf\_abacus.py}'s pass). Start with
+$R=10\Mpch$; sweep $R\in\{5,10,15,25\}$ in M5. Excise the pair's own members
+from the count to limit self-contamination at $R\sim r$.
+\item[M2: conditioned PDF.] Extend the pair histogram by a $\delta_R$-quantile
+axis: $H[r_\perp, r_\parallel, q_\delta, v]$ (5--6 quantiles; the existing
+$9\times10^7$-pair run has ample statistics: $\gtrsim10^4$ pairs per
+$(r_\perp,r_\parallel,q_\delta)$ cell in the FoG region). Per-slice
+$m,\sigma,\gamma_1,\gamma_2$ vs $r$ $\Rightarrow$ H1 directly; the weighted
+spread of $(m,\sigma^2)$ across slices reconstructs
+Eq.~\eqref{eq:mixmoments} and $q(\sigma^2)$ $\Rightarrow$ H2 (shape).
+\item[M3: mixture reconstruction at the PDF level.] Rebuild
+$\mathcal{P}(\vlos|\mathbf r)$ from Gaussian components with the measured
+per-slice $(m,\sigma)$ and weights; compare KL against the empirical PDF with
+NIG and skew-$t$ as baselines, cell by cell. Success criterion: mixture KL
+$\le$ NIG KL in the FoG cells with \emph{no} per-cell shape fitting.
+\item[M4: density-split streaming in the deep FoG.] Per-quantile inputs
+($\xi(r|q_\delta)$ from pycorr with the per-pair label; per-quantile moments
+from the M2 histogram --- no new PairVel machinery needed at these $r$), one
+streaming run per component with a \emph{Gaussian} (or NIG) PDF, sum via
+Eq.~\eqref{eq:commute}; score $\xi_2$ at $s\le2.5\Mpch$ against the
+measurement. This is the end-to-end test: target $+61/+37\%\to$ near the
+empirical floor.
+\item[M5: conditioning-variable sweep.] Optimise component Gaussianity
+(pair-weighted mean $|\gamma_2|$ over FoG cells) over: midpoint vs
+$\max$-of-members density; $R$; density vs a two-variable label
+$(\delta_R,\ \delta_{R'})$ or a crude web classifier. Guard against the
+trivial optimum $R\to r$ (label becomes the pair itself).
+\item[M6: transfer test.] Measure $m(\mathbf r,\delta)$, $\sigma(\mathbf
+r,\delta)$ on DEGRACE and AbacusSummit; swap the conditional relations
+between simulations while keeping each simulation's own $q(\delta|\mathbf
+r)$; if H3 holds, the swapped-relation predictions degrade only mildly ---
+the direct analogue, done right, of the $\lambda$ transfer that failed.
+\end{description}
+
+M1--M3 are a few hours of compute on the cached catalogues (the pair
+enumeration is the only heavy step and is already demonstrated at
+$9\times10^7$ pairs); M4 adds per-quantile pycorr runs; M6 re-uses the
+DEGRACE cylinder histogram.
+
+\section{Modelling routes for the HOD application}
+\label{sec:hod}
+
+\begin{enumerate}
+\item \textbf{Discrete quantile mixture (recommended first).} 5--6
+environment components, each with two moments ($m,\sigma$) per separation
+--- $\sim$12 smooth functions of $(r_\perp,r_\parallel)$ plus weights
+$w_q(r)\propto[1+\xi(r|q)]/5$. Per-component streaming is exact
+(Eq.~\ref{eq:commute}); components are near-Gaussian if H1 holds, so the
+closure burden collapses. Mass/HOD enter as in the mass-pair composition:
+weights $f_af_b[1+\xi_{ab}(r|q)]$ with satellite convolutions per component;
+if H4 holds, coarse mass bins suffice.
+\item \textbf{Continuous physical GH.} Eq.~\eqref{eq:physmix} with
+parametrised $m(\mathbf r,\delta)$, $\sigma(\mathbf r,\delta)$ (e.g.\ the
+Gon--Cai forms) and an emulated $p(\delta)$: fewer components, analytic
+appeal, natural cosmology dependence through $p(\delta)$ and $f$ in the
+conditional means. This is ``NIG with the mixing density promoted to
+physics''.
+\item \textbf{Hybrid deployment.} Since NIG is already at the measurable
+floor for $s\gtrsim2.5\Mpch$, the mixture only needs to be trusted in the
+deep FoG; a pragmatic model uses NIG globally and swaps in the mixture (or a
+measured $\mathcal{P}$) below a switch scale, with the switch made in the
+$[1+\xi]\mathcal{P}$ integrand (Eq.~\ref{eq:partition}) so normalisation is
+preserved.
+\end{enumerate}
+
+\section{Open questions and risks}
+
+(i) The conditioning variable at $r\lesssim5\Mpch$: filters much larger than
+$r$ may not separate the FoG-generating structures (group-scale infall),
+while $R\sim r$ contaminates the label with the pair itself --- M5 decides
+whether a sweet spot exists. (ii) Residual within-slice mixing: if slices
+retain $\gamma_2\sim1$, per-component NIG (with a mild, hopefully universal
+mixing) may still be needed --- an acceptable fallback. (iii) The FoG for
+\emph{galaxies} is ultimately dominated by satellite virial motions supplied
+by the HOD itself; the halo-pair mixture developed here governs the
+distinct-halo channel, so its deep-FoG payoff for galaxy $\xi_2$ should be
+re-quantified once satellites are in. (iv) Redshift evolution and
+cosmology-dependence of the conditional relations (H3) --- if weak, the
+approach is emulator-friendly; if strong, it degenerates into per-cosmology
+calibration, though still physical rather than shape-fitted.
+
+\begin{thebibliography}{9}
+\bibitem{Sheth1996} Sheth R.\ K., 1996, MNRAS, 279, 1310.
+\bibitem{ShethDiaferio2001} Sheth R.\ K., Diaferio A., 2001, MNRAS, 322, 901.
+\bibitem{Tinker2007} Tinker J.\ L., 2007, MNRAS, 374, 477.
+\bibitem{KP2018} Kuruvilla J., Porciani C., 2018, MNRAS, 479, 2256
+(arXiv:1710.09379).
+\bibitem{Paillas2021} Paillas E., Cai Y.-C., Padilla N., S\'anchez A.\ G.,
+2021, MNRAS, 505, 5731 (arXiv:2101.09854).
+\bibitem{GonCai2025} Gon A.\ K., Cai Y.-C., 2025, arXiv:2505.00608.
+\bibitem{ReidWhite2011} Reid B.\ A., White M., 2011, MNRAS, 417, 1913.
+\bibitem{Scoccimarro2004} Scoccimarro R., 2004, PRD, 70, 083007.
+\end{thebibliography}
+
+\end{document}
