@@ -15,6 +15,10 @@ arrays. See [Architecture](../concepts/architecture.md).
 
 ::: liulu.numerics.extrapolation.extend_table
 
+## Binning
+
+::: liulu.numerics.binning.pair_weighted_centres
+
 ## Hankel transforms
 
 ::: liulu.numerics.hankel.pk_to_xi

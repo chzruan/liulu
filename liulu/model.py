@@ -168,6 +168,43 @@ class StreamingModel:
             result[ell] = (2 * ell + 1) * np.sum(w * xi_s * L, axis=1)
         return result
 
+    def multipoles_binned(self, s_edges, ell_max=4, n_sub=7):
+        """Bin-averaged multipoles, matching a binned pair-count estimator.
+
+        A periodic-box estimator (e.g. pycorr) reports, per ``s`` bin, the
+        pair-weighted average of ``xi`` over the bin -- for random pairs
+        ``RR ~ s^2 ds``, the ``s^2``-weighted mean of ``xi_ell(s)`` -- not the
+        value at the bin centre. Point-evaluating the model at the geometric
+        centre over-predicts steep multipoles by O(1%) for the ~25%-wide log
+        bins typical of small-``s`` measurements, and is first-order wrong
+        wherever ``xi_ell`` is curved (Fingers-of-God, zero crossings), so
+        model-vs-measurement comparisons should use this method with the
+        estimator's bin edges.
+
+        Parameters
+        ----------
+        s_edges : array_like, shape (n_bins + 1,)
+            The measurement's separation bin edges, Mpc/h.
+        ell_max : int
+            Maximum multipole order (must be even).
+        n_sub : int
+            Gauss-Legendre nodes per bin for the in-bin average.
+
+        Returns
+        -------
+        dict
+            ``{ell: ndarray of length n_bins}`` of ``s^2``-weighted bin
+            averages of the multipoles.
+        """
+        s_edges = np.asarray(s_edges, dtype=np.float64)
+        x, w = np.polynomial.legendre.leggauss(n_sub)
+        lo, hi = s_edges[:-1], s_edges[1:]
+        S = 0.5 * (hi + lo)[:, None] + 0.5 * (hi - lo)[:, None] * x[None, :]
+        W = 0.5 * (hi - lo)[:, None] * w[None, :] * S ** 2
+        mp = self.multipoles(S.ravel(), ell_max=ell_max)
+        return {ell: (W * v.reshape(S.shape)).sum(axis=1) / W.sum(axis=1)
+                for ell, v in mp.items()}
+
     def wedges(self, s_array, mu_edges, n_mu_per_wedge=50):
         """Compute wedge-averaged xi(s, Delta_mu).
 

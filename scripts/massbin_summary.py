@@ -19,9 +19,14 @@ from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
 from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF, NIGPDF
 from liulu.numerics.extrapolation import extend_table
+from liulu.numerics.binning import pair_weighted_centres
+from liulu.numerics.interpolation import log_linear_interp
 
 MOM_KEYS = ("m10", "c20", "c02", "c12", "c30", "c40", "c04", "c22")
 Y_MAX = 120.0
+# measurement grids -- must match test_streaming_vs_halos.py
+R_EDGES = np.geomspace(0.5, 60.0, 25)
+S_EDGES = np.geomspace(1.0, 50.0, 19)
 CUTS = [("12.5", "halos_LCDM_imodel0_M12p5"), ("13.0", "halos_LCDM_imodel0"),
         ("13.5", "halos_LCDM_imodel0_M13p5"), ("14.0", "halos_LCDM_imodel0_M14p0")]
 
@@ -37,9 +42,14 @@ def models_for(outdir):
     x2m, e2m, x0m, e0m = S[:, 2], S[:, 5], S[:, 1], S[:, 4]
     v = np.isfinite(xiR) & (xiR > -1) & (mom["c20"] > 0) & (mom["c02"] > 0)
     rv = r_c[v]; r_lo, r_hi = 1e-3, 1.02 * np.sqrt(s_c.max() ** 2 + Y_MAX ** 2)
+    # xi(r) at the pair-weighted bin centre (geo-centre biases steep xi ~2% low)
+    vx = np.isfinite(xiR)
+    xi_i = log_linear_interp(r_c[vx], xiR[vx], fill_value=("edge", "edge"),
+                             warn=False)
+    r_pw = pair_weighted_centres(R_EDGES, xi_i)
     # xi power-law tail; variances rise; shape moments edge-normalised (matches
     # test_streaming_vs_halos.py -- the large-s quadrupole de-bias).
-    xi_real = TabulatedXi(rv, xiR[v], tail="power")
+    xi_real = TabulatedXi(r_pw[v], xiR[v], tail="power")
     ext = lambda c, high="edge": extend_table(rv, c[v], r_lo, r_hi, low="edge", high=high)[1]
     rme = extend_table(rv, mom["c20"][v], r_lo, r_hi, high="rise")[0]
     c20s, c02s = ext(mom["c20"], "rise"), ext(mom["c02"], "rise")
@@ -50,7 +60,9 @@ def models_for(outdir):
                           kappa_r=ext(mom["c40"]) / c20n ** 2 - 3,
                           kappa_t=ext(mom["c04"]) / c02n ** 2 - 3,
                           c_12_table=ext(mom["c12"]), c_22_table=ext(mom["c22"]))
-    mk = lambda pdf: StreamingModel(xi_real, pdf, aH=aH, y_max=Y_MAX).multipoles(s_c, ell_max=4)
+    # bin-averaged over the measurement's s bins (estimator-consistent)
+    mk = lambda pdf: StreamingModel(xi_real, pdf, aH=aH,
+                                    y_max=Y_MAX).multipoles_binned(S_EDGES, ell_max=4)
     return s_c, x2m, e2m, x0m, e0m, mk(GaussianPDF(mm)), mk(SkewTPDF(mm)), mk(NIGPDF(mm))
 
 
@@ -72,6 +84,8 @@ def main():
             print(f"{lab:>5} {name:>16} | {frac_rms(G[2],x2,msk):8.1%} {frac_rms(T[2],x2,msk):8.1%} {frac_rms(N[2],x2,msk):8.1%}")
         print(f"{lab:>5} {'xi2 chi2/ndof ful':>16} | {chi2n(G[2],x2,e2,full):8.0f} {chi2n(T[2],x2,e2,full):8.0f} {chi2n(N[2],x2,e2,full):8.0f}")
         print(f"{lab:>5} {'xi0 fracRMS full':>16} | {frac_rms(G[0],x0,full):8.1%} {frac_rms(T[0],x0,full):8.1%} {frac_rms(N[0],x0,full):8.1%}")
+        big = s > 3
+        print(f"{lab:>5} {'xi0 fracRMS s>3':>16} | {frac_rms(G[0],x0,big):8.1%} {frac_rms(T[0],x0,big):8.1%} {frac_rms(N[0],x0,big):8.1%}")
         print("-" * 56)
 
     # inspect the 14.0 dip (zero-crossing) explicitly

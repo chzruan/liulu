@@ -482,6 +482,12 @@ class StreamingModel:
         """Return dict {0: ξ₀(s), 2: ξ₂(s), 4: ξ₄(s)}."""
         ...
 
+    def multipoles_binned(self, s_edges, ell_max=4, n_sub=7):
+        """s²-weighted bin-averaged multipoles. Use this (with the estimator's
+        bin edges) whenever comparing to binned pair-count measurements
+        (pycorr reports bin averages, not bin-centre values)."""
+        ...
+
     def wedges(self, s_array, mu_edges):
         """Return wedge-averaged ξ(s, Δμ)."""
         ...

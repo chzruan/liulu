@@ -13,6 +13,15 @@ Streaming-model inputs are assembled with the validated large-scale recipe
 (commit ed433df): xi(r) power-law tail, velocity dispersions continue rising,
 shape moments (gamma,kappa) normalised by the EDGE-frozen variance -- all via
 liulu.numerics.extrapolation.extend_table and TabulatedXi(tail="power").
+
+The comparison is estimator-consistent on BOTH sides: xi(r) is tabulated at the
+pair-weighted separation (r_sep) where measured, and the model multipoles are
+s^2-weighted BIN AVERAGES over the measurement's s bins
+(StreamingModel.multipoles_binned) -- pycorr reports bin averages, and
+point-evaluating the model at geometric bin centres over-predicts the steep
+xi_0 by ~1.7% and is first-order wrong through the FoG xi_2 curvature/zero
+crossing (it masqueraded as a ~15% NIG "FoG failure"; bin-averaging collapses
+it to ~4%).
 """
 
 import argparse
@@ -52,7 +61,8 @@ def load_boxes(outdir, phases=None):
         if "r_sep" in z.files:
             r_sep.append(z["r_sep"])
         if meta is None:
-            meta = dict(r=z["r_c"], s=z["s_c"], aH=float(z["aH"]),
+            meta = dict(r=z["r_c"], s=z["s_c"], s_edges=z["s_edges"],
+                        aH=float(z["aH"]),
                         z=float(z["z"]), box=float(z["box"]),
                         logM_min=float(z["logM_min"]))
     # xi(r) coordinate: pair-weighted separation if measured, else geometric centre
@@ -75,8 +85,8 @@ def weighted_mean_moments(moms):
     return out
 
 
-def build_models(r_c, s_c, xiR_avg, mom_avg, aH, xi_r=None):
-    """Assemble streaming inputs (validated large-scale recipe) and run models.
+def build_inputs(r_c, s_max, xiR_avg, mom_avg, xi_r=None):
+    """Assemble (xi_real, moments) with the validated large-scale recipe.
 
     xi_r is the r-coordinate for xi(r) -- the pair-weighted separation when
     available (meta["r_xi"]), else the geometric bin centres r_c. Using the
@@ -87,7 +97,7 @@ def build_models(r_c, s_c, xiR_avg, mom_avg, aH, xi_r=None):
     if xi_r is None:
         xi_r = r_c
     c20, c02 = mom_avg["c20"], mom_avg["c02"]
-    r_lo, r_hi = 1e-3, 1.02 * np.sqrt(s_c.max() ** 2 + Y_MAX ** 2)
+    r_lo, r_hi = 1e-3, 1.02 * np.sqrt(float(s_max) ** 2 + Y_MAX ** 2)
 
     vx = np.isfinite(xiR_avg) & (xiR_avg > -1 + 1e-12)
     xi_real = TabulatedXi(xi_r[vx], xiR_avg[vx], tail="power")
@@ -109,18 +119,31 @@ def build_models(r_c, s_c, xiR_avg, mom_avg, aH, xi_r=None):
             kappa_r=ext(mom_avg["c40"]) / c20n ** 2 - 3.0,
             kappa_t=ext(mom_avg["c04"]) / c02n ** 2 - 3.0,
             c_12_table=ext(mom_avg["c12"]), c_22_table=ext(mom_avg["c22"]))
+    return xi_real, moments
 
+
+def build_models(r_c, s_edges, xiR_avg, mom_avg, aH, xi_r=None):
+    """Predict bin-averaged multipoles for the three PDFs.
+
+    Predictions are s^2-weighted bin averages over the measurement's s bins
+    (multipoles_binned), the estimator-consistent comparison.
+    """
+    xi_real, moments = build_inputs(r_c, s_edges[-1], xiR_avg, mom_avg, xi_r)
     warnings.simplefilter("ignore")
     out = {}
     for tag, pdf in (("Gauss", GaussianPDF), ("SkewT", SkewTPDF), ("NIG", NIGPDF)):
         out[tag] = StreamingModel(xi_real, pdf(moments), aH=aH,
-                                  y_max=Y_MAX).multipoles(s_c, ell_max=4)
+                                  y_max=Y_MAX).multipoles_binned(s_edges,
+                                                                 ell_max=4)
     return out
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--outdir", default="data/measurements/abacus_c000_z0p2_M13p0")
+    # the converged (fine-r-grid) measurement is the default; the coarse
+    # production grid under-resolves the small-r moments (see measure_abacus.py)
+    ap.add_argument("--outdir",
+                    default="data/measurements/abacus_c000_z0p2_fine_M13p0")
     ap.add_argument("--out", default="plots/streaming_vs_abacus.pdf")
     a = ap.parse_args()
 
@@ -136,7 +159,8 @@ def main():
           f"{nb} boxes  aH={aH:.3f}  mean N/box={ns.mean():,.0f}  "
           f"nbar={ns.mean()/meta['box']**3:.3e}")
 
-    preds = build_models(r_c, s_c, xiR_avg, mom_avg, aH, xi_r=meta["r_xi"])
+    preds = build_models(r_c, meta["s_edges"], xiR_avg, mom_avg, aH,
+                         xi_r=meta["r_xi"])
 
     # ── residual summary (volume is huge -> errors ~ per mille) ──────────
     # The robust read is the fractional-residual medians per s-range. The
@@ -182,7 +206,7 @@ def main():
                     label=f"Abacus ({nb} boxes)", zorder=3)
         for tag, pr in preds.items():
             a0.plot(s_c, s_c**2 * pr[ell], styles[tag], lw=2, color=colors[tag],
-                    label=f"{tag} SM")
+                    label=f"{tag} SM (bin-avg)")
             with np.errstate(invalid="ignore", divide="ignore"):
                 a1.plot(s_c, (pr[ell] - xiS_avg[idx]) / xiS_avg[idx],
                         styles[tag], lw=1.8, color=colors[tag])

@@ -12,6 +12,19 @@ Pipeline (gravity=LCDM, z=0.25, imodel=0, ibox=1..N):
 
 The streaming-model inputs (xi, moments) are edge-extended onto the integral's
 r range so the run is free of out-of-range warnings (results unchanged).
+
+The comparison is estimator-consistent on BOTH sides:
+  - xi(r) is tabulated at the PAIR-WEIGHTED bin separation (computed from the
+    measured xi itself via liulu.numerics.binning.pair_weighted_centres; the
+    geometric centre under-estimates the steep xi(r) by ~2%);
+  - model multipoles are s^2-weighted BIN AVERAGES over the measurement's s
+    bins (StreamingModel.multipoles_binned; pycorr reports bin averages).
+Historically these two ~2% artefacts cancelled here (geo-centred input biased
+the model low, centre-evaluated output biased it high), which made the
+centre-evaluated DEGRACE comparison look artificially sub-percent; fixing both
+sides gives the honest (and still sub-percent quasi-linear) numbers.
+New measurements should store pycorr's return_sep directly instead (see
+scripts/measure_abacus.py).
 """
 
 import argparse
@@ -40,6 +53,8 @@ from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
 from liulu.physics.velocity_pdf import GaussianPDF, SkewTPDF, NIGPDF
 from liulu.numerics.extrapolation import extend_table
+from liulu.numerics.binning import pair_weighted_centres
+from liulu.numerics.interpolation import log_linear_interp
 
 GRAVITY = "LCDM"
 REDSHIFT = 0.25
@@ -183,10 +198,19 @@ def main(box_ids, logM_min, outdir, measure_only=False):
     rv = r_c[valid]
     r_lo, r_hi = 1e-3, 1.02 * np.sqrt(s_c.max() ** 2 + Y_MAX ** 2)
 
+    # xi(r) abscissa: the estimator's xi per bin is a pair-weighted average
+    # whose effective separation is the pair-weighted mean, not the geometric
+    # centre (which under-estimates the steep xi(r) by ~2%). These caches
+    # pre-date return_sep, so compute the expectation from the measured xi.
+    vx = np.isfinite(xiR_avg)
+    xi_i = log_linear_interp(r_c[vx], xiR_avg[vx],
+                             fill_value=("edge", "edge"), warn=False)
+    r_pw = pair_weighted_centres(r_edges, xi_i)
+
     # xi(r): power-law tail (it is a clean falling power law at r_max, ~r^-2.8);
     # zero-truncation here left the largest-s xi_2 biased. TabulatedXi handles
     # both ends (edge below r_min, power-law above r_max) directly.
-    xi_real = TabulatedXi(rv, xiR_avg[valid], tail="power")
+    xi_real = TabulatedXi(r_pw[valid], xiR_avg[valid], tail="power")
 
     # Dispersions sigma_r^2, sigma_t^2 are still rising at r_max -> continue the
     # rise for sigma rather than freezing it (a frozen sigma under-disperses at
@@ -212,13 +236,17 @@ def main(box_ids, logM_min, outdir, measure_only=False):
     print("Running streaming model (Gaussian + skew-t + NIG/GH) ...")
     import warnings
     warnings.simplefilter("ignore")
-    gauss = StreamingModel(xi_real, GaussianPDF(moments), aH=aH, y_max=Y_MAX).multipoles(s_c, ell_max=4)
-    skewt = StreamingModel(xi_real, SkewTPDF(moments), aH=aH, y_max=Y_MAX).multipoles(s_c, ell_max=4)
-    nig = StreamingModel(xi_real, NIGPDF(moments), aH=aH, y_max=Y_MAX).multipoles(s_c, ell_max=4)
+    # s^2-weighted bin averages over the measurement's bins -- the
+    # estimator-consistent comparison (pycorr reports bin averages).
+    gauss = StreamingModel(xi_real, GaussianPDF(moments), aH=aH, y_max=Y_MAX).multipoles_binned(s_edges, ell_max=4)
+    skewt = StreamingModel(xi_real, SkewTPDF(moments), aH=aH, y_max=Y_MAX).multipoles_binned(s_edges, ell_max=4)
+    nig = StreamingModel(xi_real, NIGPDF(moments), aH=aH, y_max=Y_MAX).multipoles_binned(s_edges, ell_max=4)
 
     # ── save ────────────────────────────────────────────────────────
-    np.savetxt(outdir / "xi_R.dat", np.column_stack([r_c, xiR_avg, xiR_err]),
-               header="r/(Mpc/h)  xiR  xiR_err")
+    np.savetxt(outdir / "xi_R.dat",
+               np.column_stack([r_c, xiR_avg, xiR_err, r_pw]),
+               header="r_geo/(Mpc/h)  xiR  xiR_err  r_pw/(Mpc/h) "
+                      "[tabulate xi against r_pw, the pair-weighted centre]")
     np.savetxt(outdir / "velmom.csv",
                np.column_stack([r_c] + [mom_avg[k] for k in MOM_KEYS]),
                header="r/(Mpc/h)  " + "  ".join(MOM_KEYS))

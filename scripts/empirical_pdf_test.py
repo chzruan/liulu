@@ -16,6 +16,19 @@ Method (LOS = z, periodic box):
   - wrap it as a VelocityPDF and run StreamingModel; compare xi0/xi2 to the
     directly-measured multipoles and to the skew-t model.
 No Julia (PairVel) is used here, so no segfault risk.
+
+Two estimator pitfalls are fixed relative to the first version of this test
+(both had biased it low -- the old "-12% empirical monopole at s~1" and the
+"17% irreducible dip floor" were artefacts of the test, not of the framework):
+  - the (r_perp, r_par) PDF grid is EDGE-PADDED to 0, so the integrand no
+    longer sees P=0 holes below the first bin centres (r_perp<0.2 at mu~1,
+    r_par<0.25 around y~0);
+  - model multipoles are s^2-weighted BIN AVERAGES over the measurement's s
+    bins (StreamingModel.multipoles_binned), matching what pycorr reports,
+    and xi(r) is tabulated at pair-weighted separations.
+With these fixed, the empirical PDF reproduces the measurement to ~1% in xi0
+at every scale (the residual is histogram-statistics/cell-smoothing), so
+whatever gap a parametric PDF leaves IS its four-moment-closure error.
 """
 
 import argparse
@@ -41,6 +54,8 @@ from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
 from liulu.physics.velocity_pdf import SkewTPDF, GaussianPDF
 from liulu.numerics.extrapolation import extend_table
+from liulu.numerics.binning import pair_weighted_centres
+from liulu.numerics.interpolation import log_linear_interp
 
 GRAVITY, REDSHIFT, IMODEL = "LCDM", 0.25, 0
 BOXSIZE = C.BOX_SIZE
@@ -48,6 +63,9 @@ DATA = Path("data/measurements/halos_LCDM_imodel0")
 RP_MAX, RPAR_MAX, VMAX = 10.0, 30.0, 3000.0
 DRP, DRPAR, DV = 0.4, 0.5, 15.0
 MOM_KEYS = ("m10", "c20", "c02", "c12", "c30", "c40", "c04", "c22")
+# measurement grids -- must match test_streaming_vs_halos.py
+R_EDGES = np.geomspace(0.5, 60.0, 25)
+S_EDGES = np.geomspace(1.0, 50.0, 19)
 
 
 def load_halos(ib, logM_min):
@@ -79,13 +97,24 @@ def accumulate_hist(pos, vel, H, rp_edges, rpar_edges, v_edges):
 
 
 class EmpiricalPDF(VelocityPDF):
-    """LOS pairwise-velocity PDF from a measured 3D histogram, P(v|r_perp,r_par)."""
+    """LOS pairwise-velocity PDF from a measured 3D histogram, P(v|r_perp,r_par).
+
+    The (r_perp, r_par) grid is edge-padded to 0 so queries below the first
+    bin centres (r_perp < rp_c[0] at mu~1; r_par < rpar_c[0] around y~0)
+    return the first cell's PDF instead of the interpolator's fill value 0 --
+    a P=0 hole there deletes real integrand mass and biased xi0 low by up to
+    ~10% at s~1 in the original version of this test.
+    """
 
     def __init__(self, H, rp_c, rpar_c, v_c, dv):
         norm = H.sum(axis=2, keepdims=True) * dv
         P = np.where(norm > 0, H / np.where(norm > 0, norm, 1.0), 0.0)
+        rp_g = np.concatenate([[0.0], rp_c])
+        rpar_g = np.concatenate([[0.0], rpar_c])
+        P = np.concatenate([P[:1], P], axis=0)
+        P = np.concatenate([P[:, :1], P], axis=1)
         self._rgi = RegularGridInterpolator(
-            (rp_c, rpar_c, v_c), P, method="linear",
+            (rp_g, rpar_g, v_c), P, method="linear",
             bounds_error=False, fill_value=0.0)
 
     def __call__(self, v_los, r_perp, r_par):
@@ -102,9 +131,16 @@ def build_skewt_and_xi(aH, y_max):
     rv = r_c[v]
     r_lo, r_hi = 1e-3, 1.02 * np.sqrt(RP_MAX**2 + y_max**2)
 
+    # xi(r) abscissa: pair-weighted bin centre (the geo-centre under-estimates
+    # the steep xi by ~2%), computed from the measured xi on the known grid.
+    vx = np.isfinite(xiR)
+    xi_i = log_linear_interp(r_c[vx], xiR[vx], fill_value=("edge", "edge"),
+                             warn=False)
+    r_pw = pair_weighted_centres(R_EDGES, xi_i)
+
     # xi power-law tail; variances rise; shape moments edge-normalised
     # (matches the validation driver's large-s quadrupole de-bias).
-    xi_real = TabulatedXi(rv, xiR[v], tail="power")
+    xi_real = TabulatedXi(r_pw[v], xiR[v], tail="power")
     ext = lambda c, high="edge": extend_table(rv, c[v], r_lo, r_hi, low="edge", high=high)[1]
     rme = extend_table(rv, mom["c20"][v], r_lo, r_hi, high="rise")[0]
     c20s, c02s = ext(mom["c20"], "rise"), ext(mom["c02"], "rise")
@@ -151,10 +187,16 @@ def main(n_boxes, logM_min):
     s_c, x0m, x2m, e0m, e2m = S[:, 0], S[:, 1], S[:, 2], S[:, 4], S[:, 5]
     keep = s_c <= 6.5   # stay interior to the r_perp<RP_MAX cylinder
     s_c, x0m, x2m, e0m, e2m = s_c[keep], x0m[keep], x2m[keep], e0m[keep], e2m[keep]
+    edges_keep = S_EDGES[: keep.sum() + 1]
 
-    mp_emp = StreamingModel(xi_real, emp, aH=aH, y_max=y_max, n_y=600).multipoles(s_c, ell_max=4)
-    mp_st = StreamingModel(xi_real, SkewTPDF(mm), aH=aH, y_max=y_max, n_y=600).multipoles(s_c, ell_max=4)
-    mp_g = StreamingModel(xi_real, GaussianPDF(mm), aH=aH, y_max=y_max, n_y=600).multipoles(s_c, ell_max=4)
+    # s^2-weighted bin averages over the measurement's bins (what pycorr
+    # reports); centre evaluation is first-order wrong through the dip.
+    def binned(pdf):
+        return StreamingModel(xi_real, pdf, aH=aH, y_max=y_max,
+                              n_y=600).multipoles_binned(edges_keep, ell_max=4)
+    mp_emp = binned(emp)
+    mp_st = binned(SkewTPDF(mm))
+    mp_g = binned(GaussianPDF(mm))
 
     print(f"\naH={aH:.3f}  y_max={y_max}  (empirical PDF: r_perp<{RP_MAX}, r_par<{RPAR_MAX} Mpc/h)")
     print(f"\n{'s':>6} | {'xi0_meas':>9} {'emp':>9} {'skewt':>9} | {'xi2_meas':>9} {'emp':>9} {'skewt':>9} {'gauss':>9}")

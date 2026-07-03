@@ -18,7 +18,7 @@
 catalogues, and the origin of the quadrupole discrepancy at
 $s\sim3\text{--}5\Mpch$}
 \author{C.-Z.\ Ruan}
-\date{2026-06-21 (rev.\ 2026-06-29)}
+\date{2026-06-21 (rev.\ 2026-07-03)}
 
 \begin{document}
 \maketitle
@@ -29,37 +29,53 @@ $s\sim3\text{--}5\Mpch$}
 (RSD; Scoccimarro 2004; Reid \& White 2011) with Gaussian and skew-$t$
 line-of-sight (LOS) pairwise-velocity PDFs. We validate it end-to-end against
 $N$-body halo catalogues (DESI-GR fiducial LCDM, $z=0.25$, 10 boxes of
-$(1.024\,\mathrm{Gpc}/h)^3$). The monopole is recovered to $1\text{--}2\%$ and
-the skew-$t$ quadrupole to a few percent on quasi-linear scales, with the
-skew-$t$ markedly outperforming the Gaussian PDF---the expected,
-literature-consistent behaviour. A residual remains in the quadrupole dip at
-$s\sim3\text{--}5\Mpch$ (the Fingers-of-God $\to$ Kaiser transition). Through a
-battery of diagnostics we show this residual is \emph{not} numerical: the
-streaming integral is converged, the skew-$t$ is fully engaged (no Gaussian
-fallback), the input moments are well measured, and the dominant real-space
-separations are well inside the measured grid. The residual is an intrinsic
-limitation of the four-moment skew-$t$ velocity-PDF closure against a skewed,
-leptokurtic true PDF (set by the intrinsic non-Gaussianity of the velocity
-field and an environmental superposition over halo pairs at fixed separation;
-there is no 1-halo term for distinct haloes); a complementary Edgeworth test
-brackets the truth from the opposite side at fixed moments. A definitive test replacing the
-skew-$t$ with the \emph{empirically measured} velocity PDF roughly halves the
-quadrupole residual (median $17\%$ vs.\ $35\%$), confirming the shape origin.
-Finally, a generalised-hyperbolic (NIG) PDF---the same four moments but a
+$(1.024\,\mathrm{Gpc}/h)^3$). All model-vs-measurement comparisons are
+\emph{estimator-consistent} (\S\ref{sec:binavg}): the model multipoles are
+$s^2$-weighted averages over the measurement's $s$ bins
+(\texttt{multipoles\_binned}) and $\xi(r)$ is tabulated at pair-weighted bin
+separations---point-evaluating the model at geometric bin centres
+over-predicts the steep monopole by $\sim1.7\%$ and is first-order wrong
+through the Fingers-of-God (FoG) quadrupole curvature, a comparison-side
+artefact that had masqueraded as model error. Done consistently, the monopole
+is recovered to a few per mille on quasi-linear scales and the skew-$t$
+quadrupole to a few percent, with the skew-$t$ markedly outperforming the
+Gaussian PDF---the expected, literature-consistent behaviour. A residual
+remains in the quadrupole dip at $s\sim3\text{--}5\Mpch$ (the FoG $\to$ Kaiser
+transition). Through a battery of diagnostics we show this residual is
+\emph{not} numerical: the streaming integral is converged, the skew-$t$ is
+fully engaged (no Gaussian fallback), the input moments are well measured, and
+the dominant real-space separations are well inside the measured grid. The
+residual is an intrinsic limitation of the four-moment skew-$t$ velocity-PDF
+closure against a skewed, leptokurtic true PDF (set by the intrinsic
+non-Gaussianity of the velocity field and an environmental superposition over
+halo pairs at fixed separation; there is no 1-halo term for distinct haloes);
+a complementary Edgeworth test brackets the truth from the opposite side at
+fixed moments. The definitive test replaces the skew-$t$ with the
+\emph{empirically measured} velocity PDF: run through the identical integral
+it reproduces the measurement to $\sim1\%$ in $\xi_0$ at \emph{every} scale
+down to $s\sim1\Mpch$ and to a few percent in $\xi_2$ through the dip---the
+streaming framework and its numerics are exact, and whatever gap a parametric
+PDF leaves is its four-moment shape. (An earlier version of this test
+under-predicted $\xi_0$ by up to $12\%$; that was the test's own estimator
+artefacts, since fixed---\S\ref{sec:empirical}.) Finally, a
+generalised-hyperbolic (NIG) PDF---the same four moments but a
 Gaussian-mixture shape (Kuruvilla \& Porciani 2018)---reduces the
-quadrupole-dip residual to $\sim3\%$ while keeping the monopole at $\sim1\%$,
-identifying a concrete, drop-in improvement for the package. An independent
-cross-validation on 25 AbacusSummit \texttt{c000} boxes ($2\,\mathrm{Gpc}/h$,
-$z=0.2$, Planck cosmology; $200\,(\mathrm{Gpc}/h)^3$) reproduces this hierarchy
-on a wholly different simulation and cosmology---Gaussian worst at all scales,
-NIG and skew-$t$ recovering the monopole to $\sim1$--$2\%$ and the quasi-linear
-quadrupole to $\sim2\%$---with NIG's advantage over skew-$t$ concentrated, as
-expected, at the Fingers-of-God\,$\to$\,quasi-linear transition and narrowing to
-a tie on larger, Kaiser-like scales. (The large Abacus volume also exposed that
-the previously-quoted \emph{sub}-percent monopole was a $\xi(r)$ bin-centring
-artefact: tabulating $\xi(r)$ at geometric rather than pair-weighted separations
-under-estimates it by $\sim2\%$, fortuitously cancelling the model's real
-$\sim1.7\%$ monopole offset on both simulations.)
+quadrupole-dip residual to $\sim2\%$ while keeping the monopole at a few per
+mille, identifying a concrete, drop-in improvement for the package. An
+independent cross-validation on 25 AbacusSummit \texttt{c000} boxes
+($2\,\mathrm{Gpc}/h$, $z=0.2$, Planck cosmology; $200\,(\mathrm{Gpc}/h)^3$)
+reproduces this hierarchy on a wholly different simulation and
+cosmology---Gaussian worst at every scale, NIG recovering the monopole to
+$\sim0.2\text{--}0.4\%$ and the quadrupole to $\sim0.7\%$ ($1.1\%$) on
+quasi-linear (large) scales---and its stronger, more leptokurtic FoG
+(quadrupole flipped \emph{positive} at $s\lesssim5\Mpch$) is reproduced to
+$\sim4\%$ at $s=2\text{--}6\Mpch$, with only the deepest FoG
+($s\lesssim2\Mpch$) remaining the genuine four-moment-closure breakdown, as
+the Abacus empirical-PDF test confirms. It was the Abacus volume that exposed
+the comparison-side binning artefacts: the historical ``sub-percent DEGRACE
+monopole'' was two of them cancelling (geo-centred $\xi(r)$ input vs
+centre-evaluated output), and the honest, consistently-compared accuracy is
+sub-percent on \emph{both} simulations for the right reason.
 \end{abstract}
 
 \section{Model and measurement set-up}
@@ -101,12 +117,23 @@ $(m_{10},c_{20},c_{02},c_{12},c_{30},c_{40},c_{04},c_{22})$ with
 $N_{\rm pair}$-weighted) and fed to \texttt{liulu}; errors are the
 box-to-box scatter on the mean.
 
+\paragraph{Estimator-consistent comparison.} Throughout this report the model
+is compared to the measurement \emph{as the estimator defines it}
+(\S\ref{sec:binavg}): the model multipoles are $s^2$-weighted averages over
+the measurement's $s$ bins (\texttt{StreamingModel.multipoles\_binned}), and
+the input $\xi(r)$ is tabulated at the pair-weighted bin separation (pycorr's
+\texttt{return\_sep}, or its expectation
+\texttt{numerics.binning.pair\_weighted\_centres} for caches that predate it).
+Neither choice is optional at the volumes used here: each side is an
+$\mathcal{O}(2\%)$ effect on the steep monopole, far above the per-mille
+measurement errors.
+
 \section{Validation}
 \label{sec:validation}
 
 The model reproduces the directly measured redshift-space multipoles with the
 accuracy expected of the streaming model (Table~\ref{tab:val},
-Fig.~\ref{fig:val}): the monopole to $1\text{--}2\%$, and the skew-$t$
+Fig.~\ref{fig:val}): the skew-$t$ monopole to sub-percent, and the skew-$t$
 quadrupole to a few percent on quasi-linear scales, where the skew-$t$ is far
 better than the Gaussian PDF. The correct shape, scale dependence, and
 skew-$t$\,$>$\,Gaussian ordering confirm that the geometry, the $aH$ Jacobian,
@@ -115,14 +142,16 @@ the LOS projection, and the multipole normalisation are implemented correctly.
 \begin{table}[h]
 \centering
 \caption{Median absolute fractional residual $|\text{model}-\text{meas}|/
-|\text{meas}|$ over the measured $s$ range.}
+|\text{meas}|$ over the measured $s$ range (10 boxes,
+estimator-consistent comparison of \S\ref{sec:binavg}; the NIG PDF is
+introduced in \S\ref{sec:gh}).}
 \label{tab:val}
-\begin{tabular}{lcc}
+\begin{tabular}{lccc}
 \toprule
- & Gaussian PDF & Skew-$t$ PDF \\
+ & Gaussian PDF & Skew-$t$ PDF & NIG PDF \\
 \midrule
-Monopole $\xi_0$   & $2.1\%$  & $1.7\%$ \\
-Quadrupole $\xi_2$ & $16.8\%$ & $6.6\%$ \\
+Monopole $\xi_0$   & $1.8\%$  & $0.8\%$ & $0.4\%$ \\
+Quadrupole $\xi_2$ & $15.4\%$ & $3.3\%$ & $2.0\%$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -142,6 +171,69 @@ sub-percent statistical errors; the few-percent \emph{intrinsic} systematic of
 the streaming-model approximation is resolved at high significance. This is a
 property of the approximation, not a code error.
 
+\section{Comparing like with like: bin-averaged model multipoles}
+\label{sec:binavg}
+
+A pair-count estimator does not sample $\xi_\ell$ at the bin centre. For a
+periodic box the random-pair measure is $RR\propto s^2\,\mathrm{d}s$, so
+pycorr's multipole in a bin $[s_1,s_2]$ is the $s^2$-weighted average
+\begin{equation}
+\bar\xi_\ell(\mathrm{bin})
+= \frac{\int_{s_1}^{s_2} s^2\,\xi_\ell(s)\,\mathrm{d}s}
+       {\int_{s_1}^{s_2} s^2\,\mathrm{d}s}\,,
+\label{eq:binavg}
+\end{equation}
+(the $\mu$ binning, at 200 bins, is effectively continuous). Evaluating the
+model at the geometric bin centre instead of forming Eq.~\eqref{eq:binavg} is
+a first-order error wherever $\xi_\ell$ is curved across the bin. Our
+small-$s$ bins are logarithmic and $\pm12$--$13\%$ wide, so for the steeply
+falling monopole ($\xi_0\sim s^{-1.8}$) the bin average sits $\simeq1.9\%$
+\emph{below} the centre value---i.e.\ a centre-evaluated model
+\emph{over-predicts} the measurement by $\simeq1.9\%$---falling to
+$\simeq0.4\%$ in the relatively narrower large-$s$ bins. The same mismatch is
+largest exactly where the quadrupole has structure (the FoG curvature and its
+zero crossing). \texttt{liulu} therefore provides
+\texttt{StreamingModel.multipoles\_binned(s\_edges)} (a per-bin Gauss--Legendre
+average with $s^2$ weight), and every comparison in this report uses it.
+
+The same bin-centring error enters once more on the \emph{input} side: the
+measured $\xi(r)$ in a bin is a pair-weighted average whose effective
+separation is the pair-weighted mean $r$, not the geometric centre; for the
+steep $\xi(r)$ the geo-centred table under-represents $\xi$ by $\sim2\%$
+(\S\ref{sec:abacus-fog}).
+
+\paragraph{Why this went unnoticed: two artefacts cancelling.} On the DEGRACE
+grids the two sides nearly cancel: the geo-centred $\xi(r)$ input biases the
+model \emph{low} by $\sim2\%$ while the centre-evaluated output biases the
+comparison \emph{high} by $\sim1.7$--$1.9\%$. The four combinations make this
+explicit ($\log_{10}M\ge13$, 100 boxes, NIG, median $|\Delta\xi_0/\xi_0|$ over
+$s=6$--$25\Mpch$):
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+$\xi(r)$ abscissa & centre-evaluated & bin-averaged \\
+\midrule
+geometric      & $0.2\%$ (two errors cancelling) & $1.3\%$ \\
+pair-weighted  & $1.6\%$ & $\mathbf{0.1\%}$ (consistent) \\
+\bottomrule
+\end{tabular}
+\end{center}
+The historical ``sub-percent DEGRACE monopole'' (geo + centre) was therefore
+right for the wrong reason, and the intermediate ``honest $\sim1.7\%$
+monopole'' of the first AbacusSummit revision---which had fixed the input side
+only---was itself the \emph{output}-side artefact. With both sides consistent
+the streaming-model monopole is genuinely sub-percent on both simulations.
+
+\paragraph{Where it masqueraded as model error.} On AbacusSummit the strong
+FoG flips $\xi_2$ positive at $s\lesssim5\Mpch$ and curves it sharply through
+the zero crossing---precisely where centre evaluation fails. Bin-averaging
+alone collapses the apparent NIG ``FoG failure'' from a $14.9\%$ to a $4.0\%$
+median residual ($\log_{10}M\ge13$; the zero-crossing bin at $s=4.85$ goes
+from $+39\%$ to $+3\%$), and the diagonal $\chi^2/\mathrm{ndof}$ against the
+per-mille 25-box errors drops from $30$ to $4.8$ ($\xi_2$, $s>5$) and from
+$82$ to $2.8$ ($\xi_0$, $s>20$). Neither the model nor the measurement
+changed---only the comparison.
+
 \section{The quadrupole discrepancy at $s\sim3\text{--}5\Mpch$}
 \label{sec:discrepancy}
 
@@ -156,7 +248,11 @@ Gaussian$\to$truth gap before saturating.
 \caption{Quadrupole $\xi_2(s)$ in the dip region: measurement
 (10-box mean $\pm$ error), Gaussian and skew-$t$ predictions, and an Edgeworth
 expansion fed the \emph{identical} four LOS moments
-(Section~\ref{sec:rootcause}).}
+(Section~\ref{sec:rootcause}). Kept as originally computed (centre-evaluated
+models): the estimator-consistent comparison of \S\ref{sec:binavg} shifts the
+model values by $\lesssim0.04$ here, immaterial for the shape-bracketing
+argument; Tables~\ref{tab:emp} and~\ref{tab:nigxi2} carry the updated
+(bin-averaged, 100-box) values.}
 \label{tab:dip}
 \begin{tabular}{lccccc}
 \toprule
@@ -193,7 +289,8 @@ contribution comes from coarse small-$r$ bins and $\approx0\%$ from
 edge-extrapolated $r<0.55\Mpch$. The moments there are measured to
 $2\text{--}4\%$ (10-box scatter), and no plausible moment change closes the
 gap (scaling $c_{30},c_{40}$ by up to $5\times$ falls far short).
-\item \textbf{The monopole is correct} ($1\text{--}2\%$) with the identical
+\item \textbf{The monopole is correct} (sub-percent at $s>3\Mpch$,
+Table~\ref{tab:val}) with the identical
 pipeline, excluding errors in $\xi(r)$, $aH$, geometry, or normalisation.
 \end{itemize}
 
@@ -217,7 +314,7 @@ with weak infall and small dispersion. The PDF at fixed $r$ is the mixture over
 this population---a superposition of $\sim$Gaussian sub-populations of differing
 mean and width, which is leptokurtic and skewed. The quadrupole is far more
 sensitive to the PDF shape than the monopole---which is precisely why $\xi_0$
-stays at $1\text{--}2\%$ while $\xi_2$ fails here. The four-parameter skew-$t$
+stays sub-percent while $\xi_2$ fails here. The four-parameter skew-$t$
 cannot reproduce this mixture shape (it is unimodal but heavy-tailed; not
 bimodal).
 
@@ -262,22 +359,31 @@ $\Delta v_z=(v_{i,z}-v_{j,z})\,\mathrm{sign}(\Delta z)$ for the $r_\parallel\ge0
 ordering), normalise it per $(r_\perp,r_\parallel)$ cell to a PDF in $\vlos$, wrap
 it as a \texttt{VelocityPDF}, and run it through the identical streaming integral.
 
+Two \emph{estimator} pitfalls in the first version of this test have been
+fixed. (i) The interpolated PDF grid returned $\mathcal{P}=0$ below the first
+$(r_\perp, r_\parallel)$ bin centres ($r_\perp<0.2\Mpch$ at $\mu\simeq1$;
+$r_\parallel<0.25\Mpch$ around $y\simeq0$), deleting real integrand mass; the
+grid is now edge-padded to zero separation. (ii) The model was centre-evaluated
+rather than bin-averaged (\S\ref{sec:binavg}). Together these had biased the
+empirical-PDF prediction low by up to $\sim12\%$ in $\xi_0$ at $s\sim1\Mpch$
+--- previously mis-attributed to histogram over-smoothing.
+
 \begin{table}[h]
 \centering
-\caption{Quadrupole $\xi_2(s)$ in the dip: measurement vs.\ skew-$t$ vs.\ the
-empirically measured PDF, and the median absolute fractional residual over
-$s=3\text{--}5.5\Mpch$.}
+\caption{Quadrupole $\xi_2(s)$ in the dip: measurement (100-box mean) vs.\
+skew-$t$ vs.\ the empirically measured PDF (fixed estimator, bin-averaged),
+and the median absolute fractional residual over $s=3\text{--}5.5\Mpch$.}
 \label{tab:emp}
 \begin{tabular}{lcccc}
 \toprule
 $s\,[\Mpch]$ & measured & skew-$t$ & empirical PDF & Gaussian \\
 \midrule
-$3.30$ & $-0.517$ & $-0.066$ & $-0.378$ & $+0.264$ \\
-$4.11$ & $-0.814$ & $-0.528$ & $-0.675$ & $-0.264$ \\
-$5.10$ & $-0.912$ & $-0.815$ & $-0.786$ & $-0.761$ \\
+$3.30$ & $-0.528$ & $-0.092$ & $-0.402$ & $+0.226$ \\
+$4.11$ & $-0.819$ & $-0.538$ & $-0.755$ & $-0.295$ \\
+$5.10$ & $-0.924$ & $-0.811$ & $-0.889$ & $-0.769$ \\
 \midrule
-median $|\Delta\xi_2/\xi_2|$ (dip) & --- & $35\%$ & $17\%$ & $68\%$ \\
-median $|\Delta\xi_0/\xi_0|$ (dip) & --- & $2\%$ & $5\%$ & --- \\
+median $|\Delta\xi_2/\xi_2|$ (dip) & --- & $34\%$ & $7.8\%$ & $64\%$ \\
+median $|\Delta\xi_0/\xi_0|$ (dip) & --- & $0.8\%$ & $0.8\%$ & --- \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -286,32 +392,34 @@ median $|\Delta\xi_0/\xi_0|$ (dip) & --- & $2\%$ & $5\%$ & --- \\
 \centering
 \includegraphics[width=\textwidth]{figs/empirical_pdf_test.pdf}
 \caption{Empirical-PDF streaming model (green) vs.\ skew-$t$ (red, dashed) and
-the measurement (black) in the dip region. The empirically measured PDF moves
-$\xi_2$ toward the truth at every scale.}
+the measurement (black) in the dip region (fixed estimator, bin-averaged
+models). The empirically measured PDF tracks the truth at every scale.}
 \label{fig:emp}
 \end{figure}
 
-\paragraph{Result.} The empirical PDF moves $\xi_2$ toward the measurement at
-\emph{every} scale in the dip, roughly \emph{halving} the residual relative to
-the skew-$t$ (median $17\%$ vs.\ $35\%$; Table~\ref{tab:emp},
-Fig.~\ref{fig:emp}). This directly confirms that the skew-$t$ parametric
-\emph{shape} is the dominant cause of the dip.
+\paragraph{Result.} With the estimator fixed, the empirical PDF reproduces the
+measurement essentially everywhere: $\xi_0$ to $\lesssim0.8\%$ at \emph{every}
+scale ($-0.03\%$ at $s=1.1\Mpch$, where the parametric models are $4$--$12\%$
+off), and $\xi_2$ to $\sim8\%$ median through the dip and $\sim4$--$6\%$ at
+$s<2\Mpch$ (Table~\ref{tab:emp}, Fig.~\ref{fig:emp}), against $34\%$ (dip
+median) for the skew-$t$. This is the definitive statement that the streaming
+\emph{framework and its numerics are exact} for this observable: fed the true
+velocity PDF, the identical integral returns the measured multipoles to within
+the histogram's own statistics. Whatever gap a parametric PDF leaves is
+therefore its four-moment \emph{shape} error --- confirming the skew-$t$ shape
+as the dominant cause of the dip.
 
-\paragraph{Interpretation and caveat.} The empirical reconstruction does not
-\emph{fully} close the gap, and it under-predicts the monopole by $\sim5\%$ in
-the dip (rising to $\sim12\%$ at $s\sim1\Mpch$, falling to $\sim3\%$ at
-$s\sim6\Mpch$). This is a limitation of the histogram \emph{estimator}, not of
-the framework: the coarse $(r_\perp,r_\parallel)$ cells over-broaden the steep
-small-$r$ velocity moments (an FoG-like over-smoothing). Refining the velocity
-binning ($30\to15\kms$) did \emph{not} help, whereas the skew-$t$---which uses
-the precisely measured low-order moments---reproduces $\xi_0$ \emph{better}
-($2\%$), confirming the empirical deficit is binning/statistics-limited. Because
-this broadening pushes $\xi_2$ in the \emph{same} direction as the skew-$t$
-shape error, the empirical residual is an \emph{upper bound} on the true
-$>$\,four-moment floor: a higher-fidelity PDF would recover even more of the
-dip. In short, the dip is dominated by the skew-$t$ shape and is largely
-\emph{recoverable} with a better velocity-PDF model; the irreducible floor is
-\emph{smaller} than the $\sim17\%$ our coarse empirical PDF attains.
+\paragraph{Interpretation.} The remaining few-percent $\xi_2$ residual of the
+empirical PDF is consistent with the histogram estimator's own limits (finite
+$(r_\perp,r_\parallel)$ cells averaging the steep small-$r$ moments, and
+$\sim2.3\times10^7$ pairs spread over $\sim1.4\times10^5$ cells); because that
+cell-averaging slightly over-broadens the PDF in exactly the FoG direction,
+the empirical dip residual remains an \emph{upper bound} on the true
+$>$\,four-moment floor. The same test run on AbacusSummit
+(\S\ref{sec:abacus-fog}), with $3.6\times10^7$ pairs and a stronger FoG,
+reproduces $\xi_0$ to $\lesssim0.9\%$ and $\xi_2$ to a few percent down to
+$s\simeq1.1\Mpch$ --- where NIG is off by $+61\%$ --- so the conclusion is not
+specific to one simulation.
 
 \section{A better velocity PDF: the generalised hyperbolic family}
 \label{sec:gh}
@@ -449,13 +557,16 @@ skew-$t$ approximates less well.}
 
 \paragraph{In the streaming model.} Replacing the skew-$t$ with a NIG PDF
 ---moment-matched to the \emph{identical} projected LOS moments and run through
-the same streaming integral---cuts the quadrupole-dip residual from $35\%$ to
-$\mathbf{2.9\%}$ (Table~\ref{tab:nigxi2}, Fig.~\ref{fig:nigxi2}): an
+the same streaming integral---cuts the quadrupole-dip residual from $34\%$ to
+$\mathbf{2.8\%}$ (Table~\ref{tab:nigxi2}, Fig.~\ref{fig:nigxi2}): an
 order-of-magnitude improvement that matches the simulation at the few-percent
-level, with the monopole still excellent ($1.3\%$) and no Gaussian fallback in
-the dip. The NIG even \emph{outperforms the empirical PDF}, because it combines
-the precisely measured moments with a good parametric shape, whereas the
-empirical histogram is binning-limited. Physically the GHD/NIG works because it
+level, with the monopole at a few per mille in the dip ($0.2\%$) and no
+Gaussian fallback anywhere. In the dip the NIG even edges the (fixed-estimator)
+empirical PDF ($2.8\%$ vs $7.8\%$), because it combines the precisely measured
+low-order moments with a good parametric shape, whereas the empirical histogram
+carries cell-averaging smoothing; at $s\lesssim2\Mpch$ the ordering reverses
+(empirical $\sim4$--$6\%$ vs NIG $\sim20\%$), the four-moment closure's genuine
+deep-FoG limit. Physically the GHD/NIG works because it
 \emph{is} the Gaussian-mixture form of the environmental superposition of
 Section~\ref{sec:rootcause}: its semi-heavy exponential tails and independently
 tunable peak reproduce the leptokurtic shape that the skew-$t$'s polynomial
@@ -463,18 +574,19 @@ tunable peak reproduce the leptokurtic shape that the skew-$t$'s polynomial
 
 \begin{table}[h]
 \centering
-\caption{Quadrupole $\xi_2(s)$ in the dip: measurement vs.\ skew-$t$, NIG (GHD),
-and the empirical PDF, all run through the identical streaming integral.}
+\caption{Quadrupole $\xi_2(s)$ in the dip: measurement (100-box mean) vs.\
+skew-$t$, NIG (GHD), and the empirical PDF, all run through the identical
+streaming integral (estimator-consistent comparison).}
 \label{tab:nigxi2}
 \begin{tabular}{lccccc}
 \toprule
 $s\,[\Mpch]$ & measured & skew-$t$ & NIG (GHD) & empirical & Gaussian \\
 \midrule
-$3.30$ & $-0.517$ & $-0.066$ & $\mathbf{-0.429}$ & $-0.378$ & $+0.264$ \\
-$4.11$ & $-0.814$ & $-0.528$ & $\mathbf{-0.802}$ & $-0.675$ & $-0.264$ \\
-$5.10$ & $-0.912$ & $-0.815$ & $\mathbf{-0.939}$ & $-0.786$ & $-0.761$ \\
+$3.30$ & $-0.528$ & $-0.092$ & $\mathbf{-0.441}$ & $-0.402$ & $+0.226$ \\
+$4.11$ & $-0.819$ & $-0.538$ & $\mathbf{-0.796}$ & $-0.755$ & $-0.295$ \\
+$5.10$ & $-0.924$ & $-0.811$ & $\mathbf{-0.931}$ & $-0.889$ & $-0.769$ \\
 \midrule
-median $|\Delta\xi_2/\xi_2|$ (dip) & --- & $35\%$ & $\mathbf{2.9\%}$ & $17\%$ & $68\%$ \\
+median $|\Delta\xi_2/\xi_2|$ (dip) & --- & $34\%$ & $\mathbf{2.8\%}$ & $7.8\%$ & $64\%$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -517,11 +629,11 @@ over a range, and $\chi^2/\mathrm{ndof}$ against the 100-box errors.
 
 \begin{table}[h]
 \centering
-\caption{NIG vs.\ skew-t vs.\ Gaussian across halo mass (100 boxes), with the
-log-log $\xi(r)$ default. $\xi_2$ fractional RMS over the full range and the dip,
-and full-range $\chi^2/\mathrm{ndof}$ (against 100-box errors); last column is the
-NIG monopole fracRMS for $s>3\Mpch$ (the regime where the monopole offset lives;
-small $s$ is FoG-dominated for all models). NIG is the clear best for the
+\caption{NIG vs.\ skew-t vs.\ Gaussian across halo mass (100 boxes),
+estimator-consistent comparison (\S\ref{sec:binavg}). $\xi_2$ fractional RMS
+over the full range and the dip, and full-range $\chi^2/\mathrm{ndof}$ (against
+100-box errors); last column is the NIG monopole fracRMS for $s>3\Mpch$ (small
+$s$ is FoG-dominated for all models). NIG is the clear best for the
 well-populated samples; at the shot-noise-limited $\log_{10}M\ge14$ cut the dip
 $\xi_2$ is consistent with zero and NIG$\,\approx\,$skew-t.}
 \label{tab:massbins}
@@ -534,10 +646,10 @@ $\log_{10}M\!\ge$ & $\bar n\,[(\Mpch)^{-3}]$ &
 $\xi_0(s\!>\!3)$ \\
  & & G & S & N & G & S & N & G & S & N & N \\
 \midrule
-$12.5$ & $1.4\times10^{-3}$ & $86\%$ & $56\%$ & $\mathbf{22\%}$ & $53\%$ & $35\%$ & $\mathbf{3\%}$  & $28204$ & $9878$ & $\mathbf{363}$ & $0.4\%$ \\
-$13.0$ & $3.8\times10^{-4}$ & $64\%$ & $34\%$ & $\mathbf{20\%}$ & $73\%$ & $43\%$ & $\mathbf{10\%}$ & $3409$  & $828$  & $\mathbf{71}$  & $0.8\%$ \\
-$13.5$ & $9.8\times10^{-5}$ & $30\%$ & $11\%$ & $\mathbf{9\%}$  & $82\%$ & $38\%$ & $\mathbf{12\%}$ & $277$   & $35$   & $\mathbf{5}$   & $0.7\%$ \\
-$14.0$ & $1.8\times10^{-5}$ & $23\%$ & $\mathbf{15\%}$ & $19\%$ & $213\%$ & $\mathbf{22\%}$ & $38\%$ & $12$ & $\mathbf{2}$ & $2$ & $0.3\%$ \\
+$12.5$ & $1.4\times10^{-3}$ & $84\%$ & $54\%$ & $\mathbf{21\%}$ & $50\%$ & $34\%$ & $\mathbf{3.6\%}$  & $26234$ & $9164$ & $\mathbf{312}$ & $0.1\%$ \\
+$13.0$ & $3.8\times10^{-4}$ & $61\%$ & $31\%$ & $\mathbf{18\%}$ & $69\%$ & $40\%$ & $\mathbf{6.8\%}$ & $3027$  & $712$  & $\mathbf{42}$  & $0.3\%$ \\
+$13.5$ & $9.8\times10^{-5}$ & $27\%$ & $8.9\%$ & $\mathbf{6.9\%}$  & $74\%$ & $30\%$ & $\mathbf{4.4\%}$ & $221$   & $23$   & $\mathbf{1}$   & $0.1\%$ \\
+$14.0$ & $1.8\times10^{-5}$ & $24\%$ & $\mathbf{17\%}$ & $21\%$ & $184\%$ & $\mathbf{20\%}$ & $56\%$ & $8$ & $\mathbf{2}$ & $2$ & $0.4\%$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -565,21 +677,23 @@ excursion growing with bias; at the rarest, shot-noise-limited sample
 \end{figure}
 
 \paragraph{Findings.} (i) For the three well-populated samples
-($\log_{10}M\ge12.5,13.0,13.5$) NIG improves $\xi_2$ by roughly $2\times$ in
-full-range fracRMS, by $3$--$10\times$ in the dip, and by $\sim10$--$25\times$ in
-$\chi^2/\mathrm{ndof}$ over the skew-t; the gain is largest where the data are
-most constraining (the densest $\log_{10}M\ge12.5$ sample, $\sim1.5\times10^8$
-halos, gives NIG $\chi^2/\mathrm{ndof}=365$ vs.\ skew-t $9713$). (ii) At
+($\log_{10}M\ge12.5,13.0,13.5$) NIG improves $\xi_2$ by roughly $2$--$4\times$
+in full-range fracRMS, by $5$--$10\times$ in the dip, and by
+$\sim17$--$29\times$ in $\chi^2/\mathrm{ndof}$ over the skew-t; the gain is
+largest where the data are most constraining (the densest $\log_{10}M\ge12.5$
+sample, $\sim1.5\times10^8$ halos, gives NIG $\chi^2/\mathrm{ndof}=312$ vs.\
+skew-t $9164$). (ii) At
 $\log_{10}M\ge14$ the dip $\xi_2$ is shot-noise dominated (e.g.\ measured
 $-0.09\pm0.45$, $0.01\pm0.20$ near the zero-crossing), so NIG and skew-t are
-statistically indistinguishable there ($\chi^2/\mathrm{ndof}\approx2$--$3$ for
+statistically indistinguishable there ($\chi^2/\mathrm{ndof}\approx2$ for
 both); the apparent NIG ``loss'' in the dip fracRMS is division by a noisy
-near-zero $\xi_2$, not a real degradation. (iii) With the log-log $\xi(r)$
-default the NIG monopole \emph{appears} sub-percent at $s>3\Mpch$
-($0.3$--$0.8\%$; Table~\ref{tab:massbins}), but this is largely a $\xi(r)$
-bin-centring artefact (\S\ref{sec:abacus-fog}); the honest pair-weighted-$r$
-monopole is $\sim1.7\%$. (iv) Even NIG leaves a
-significant residual at the highest S/N ($\chi^2/\mathrm{ndof}=365$ at
+near-zero $\xi_2$, not a real degradation. (iii) The NIG monopole at $s>3\Mpch$
+is genuinely sub-percent ($0.1$--$0.4\%$; Table~\ref{tab:massbins}): with the
+estimator-consistent comparison of \S\ref{sec:binavg} (pair-weighted $\xi(r)$
+abscissa \emph{and} bin-averaged model multipoles) both $\xi_0$ binning
+artefacts are gone, and unlike the earlier geo-centred numbers this is not a
+cancellation. (iv) Even NIG leaves a
+significant residual at the highest S/N ($\chi^2/\mathrm{ndof}=312$ at
 $\log_{10}M\ge12.5$): the few-percent $>$\,four-moment floor of any single
 parametric PDF, recoverable only with the full five-parameter GHD or a direct
 $\mathcal{P}(\vlos|r_\perp,r_\parallel)$ emulation.
@@ -587,13 +701,13 @@ $\mathcal{P}(\vlos|r_\perp,r_\parallel)$ emulation.
 \paragraph{Modified gravity ($f(R)$).} The same NIG improvement carries to the
 $f(R)$ model (fRn1, $|f_{R0}|=10^{-5}$; identical $\Lambda$CDM background,
 $aH=91.018$), validated on 100 boxes at $\log_{10}M\ge13$ ($N\simeq4.7\times10^5$
-per box): $\xi_2$ full-range $\chi^2/\mathrm{ndof}$ = $3964$ (Gaussian) /
-$1006$ (skew-$t$) / $\mathbf{123}$ (NIG), with $\xi_0$ to $1.9\%$ -- the same
-$\sim8\times$ gain over skew-$t$ as in $\Lambda$CDM. Repeating the full
+per box): $\xi_2$ full-range $\chi^2/\mathrm{ndof}$ = $3428$ (Gaussian) /
+$854$ (skew-$t$) / $\mathbf{72}$ (NIG), with $\xi_0(s>3)$ to $0.3\%$ -- the same
+$\sim12\times$ gain over skew-$t$ as in $\Lambda$CDM. Repeating the full
 four-mass sweep on fRn1 (Fig.~\ref{fig:massbins_frn1}) reproduces the
 $\Lambda$CDM ranking essentially bin-for-bin (NIG $\xi_2$ $\chi^2/\mathrm{ndof}$
-$730/115/9/3$ from $\log_{10}M\ge12.5$ to $14$, vs.\ skew-$t$
-$10646/1012/40/2$). The improvement is not specific to the gravity model.
+$593/72/5/4$ from $\log_{10}M\ge12.5$ to $14$, vs.\ skew-$t$
+$9799/854/24/3$). The improvement is not specific to the gravity model.
 
 \begin{figure}[h]
 \centering
@@ -604,25 +718,27 @@ modified gravity essentially unchanged.}
 \label{fig:massbins_frn1}
 \end{figure}
 
-\paragraph{A monopole numerical note.} A small ($\sim1.4\%$) \emph{common}
-offset in $\xi_0$ -- present for \emph{all} PDFs -- was traced not to the
-velocity model but to the input $\xi(r)$ interpolation: the default log-linear
-scheme (linear in $\xi$ vs $\log r$) overestimates the convex, steeply-falling
-$\xi(r)$ between the coarse measured bins, biasing the $(1+\xi)$ streaming
-weight high. Switching \texttt{TabulatedXi} to \textbf{log-log} interpolation
-(linear in $\log\xi$ vs $\log r$, near-exact for the $\sim$power-law $\xi$, with
-a log-linear fallback where $\xi\le0$) removes most of it: the NIG monopole
-fractional RMS at $s>3\Mpch$ drops to $\sim0.8\%$ ($\Lambda$CDM, $\log_{10}M\ge
-13$) and $\sim0.4\%$ at $\log_{10}M\ge12.5$. This is now the package default and
-does not materially affect $\xi_2$ (velocity-dominated). \emph{Update
-(AbacusSummit, \S\ref{sec:abacus-fog}):} the residual sub-percent was itself
-later traced to a \emph{second} $\xi(r)$ binning effect---tabulating $\xi$ at
-geometric rather than pair-weighted bin separations, which under-estimates the
-steep $\xi(r)$ by $\sim2\%$ and fortuitously cancels the model's real
-$\sim1.7\%$ monopole over-prediction. With the pair-weighted $r$ the honest
-monopole accuracy is $\sim1.7\%$ on \emph{both} DEGRACE and AbacusSummit, so the
-sub-percent figures here are optimistic; the $\xi_2$ ranking and conclusions are
-unaffected (velocity-dominated).
+\paragraph{A monopole numerical note.} The monopole is the diagnostic that
+exposed \emph{three} distinct binning-class systematics, each
+$\mathcal{O}(1\text{--}2\%)$ and each acting on the steep $(1+\xi)$ streaming
+weight; all three are now fixed. (1) \emph{Interpolation scheme}: the original
+log-linear $\xi(r)$ interpolation (linear in $\xi$ vs $\log r$) overestimates
+the convex, steeply-falling $\xi(r)$ between the coarse measured bins by
+$\sim1.4\%$; \texttt{TabulatedXi} now defaults to \textbf{log-log} (near-exact
+for the $\sim$power-law $\xi$, log-linear fallback where $\xi\le0$).
+(2) \emph{Input abscissa}: tabulating $\xi$ at geometric rather than
+pair-weighted bin separations under-estimates it by $\sim2\%$
+(\S\ref{sec:binavg}, \S\ref{sec:abacus-fog}). (3) \emph{Output binning}:
+point-evaluating the model at the geometric $s$-bin centre instead of the
+estimator's $s^2$-weighted bin average over-predicts the measured $\xi_0$ by
+$\sim1.7$--$1.9\%$ (\S\ref{sec:binavg}). Effects (2) and (3) nearly cancel on
+the DEGRACE grids, which made intermediate revisions oscillate between
+``sub-percent'' (both artefacts in) and ``honest $\sim1.7\%$'' (only (2)
+fixed); with all three fixed the monopole is genuinely $0.1$--$0.4\%$ at
+$s>3\Mpch$ across mass cuts (Table~\ref{tab:massbins}), consistently on both
+simulations. None of the three materially affects the $\xi_2$ PDF ranking
+(velocity-dominated), though (3) does reshape the small-$s$ $\xi_2$ where it
+is curved (\S\ref{sec:binavg}).
 
 \section{Scale-dependent shape: the tabulated GHD}
 \label{sec:lambdar}
@@ -633,6 +749,16 @@ NIG fixes the GH class index at $\lambda=-1/2$, but the bake-off
 scale-dependence emphasised by Kuruvilla \& Porciani (2018). The full GHD lets
 this fifth parameter vary; the only cost is that, away from $\lambda=-1/2$, the
 shape match $(\gamma_1,\gamma_2)\to(\zeta,\rho)$ has no closed form.
+
+\emph{Scope note.} The $\chi^2$ values in this section pre-date the
+estimator-consistent comparison of \S\ref{sec:binavg} (they are
+centre-evaluated, self-consistently for every $\lambda$ choice, so the
+\emph{rankings} are unaffected); with the consistent comparison NIG's own
+baseline improves ($\chi^2/\mathrm{ndof}$ $71\to42$ at $\log_{10}M\ge13$,
+Table~\ref{tab:massbins}), so the absolute margin a tuned $\lambda$ can add is
+smaller than the numbers below suggest. The recalibration has not been
+repeated: it could only \emph{strengthen} the section's conclusion that the
+scale-dependent $\lambda(r)$ is not worth it.
 
 \paragraph{Calibration.} We fit $\lambda(r_\perp,r_\parallel)$ from the measured
 LOS velocity PDF: in each separation cell we minimise
@@ -761,26 +887,30 @@ halos/box, $\bar n=9.3\times10^{-5}$). The pipeline is identical
 
 The result reproduces the DEGRACE picture on an independent simulation
 (Table~\ref{tab:abacus}, Fig.~\ref{fig:abacus}): the \textbf{Gaussian PDF is
-worst at every scale and multipole}, while NIG and skew-$t$ recover the monopole
-to $\sim1$--$2\%$ and the quasi-linear quadrupole to $\sim2\%$. The monopole is
-set by $\xi(r)$, so at $s>6\Mpch$ it is nearly PDF-independent ($\sim1.7\%$,
-falling to $\sim0.5\%$ at $s>25$); the velocity PDF separates the models in
-$\xi_0$ only deep in the FoG, where NIG holds $\sim1.8\%$ against Gaussian's
-$\sim10\%$. (The $\sim1.7\%$ quasi-linear monopole is the \emph{honest} value:
-on the original coarse grid it appeared sub-percent, but that was a $\xi(r)$
-bin-centring artefact -- see \S\ref{sec:abacus-fog} -- not genuine accuracy.)
+worst at every scale and multipole}, while NIG recovers the monopole to
+$\sim0.2$--$0.4\%$ everywhere outside the deep FoG and the quadrupole to
+$\sim0.7$--$1\%$ ($1.1$--$2\%$) on quasi-linear (large) scales. The monopole
+at $s>6\Mpch$ is set by $\xi(r)$ and is nearly PDF-independent; the velocity
+PDF separates the models in $\xi_0$ deep in the FoG, where NIG holds
+$\sim1.4\%$ against Gaussian's $\sim11\%$. (These are the estimator-consistent
+numbers of \S\ref{sec:binavg}. The history is instructive: the original coarse
+grid appeared to give a sub-percent monopole, which was the geo-centred
+$\xi(r)$ artefact cancelling the centre-evaluation artefact; fixing the input
+side alone gave an apparently-honest $\sim1.7\%$; fixing both sides recovers a
+genuinely sub-percent monopole --- see \S\ref{sec:abacus-fog}.)
 
 \begin{table}[h]
 \centering
 \caption{AbacusSummit \texttt{c000} (25 boxes, $z=0.2$), \emph{converged}
-(fine/pair-weighted-$r$) grid: median absolute fractional residual
+(fine-$r$) grid and estimator-consistent comparison (\S\ref{sec:binavg}):
+median absolute fractional residual
 $|\mathrm{model}-\mathrm{meas}|/|\mathrm{meas}|$ by $s$-range, for the two mass
 cuts and the Gaussian (G), skew-$t$ (S) and NIG (N) PDFs. The monopole at quasi
-and large $s$ is set by $\xi(r)$ and is therefore nearly PDF-independent
-($\sim1.7\%$, $\to\sim0.5\%$ at $s>25$); the PDF separates the models in $\xi_0$
-only deep in the FoG and throughout $\xi_2$. The $\xi_2$ FoG column straddles the
-quadrupole zero-crossing (fractional residual ill-defined; also a genuine
-deep-FoG streaming-model breakdown).}
+and large $s$ is set by $\xi(r)$ and is therefore nearly PDF-independent; the
+PDF separates the models in $\xi_0$ deep in the FoG and throughout $\xi_2$. The
+$\xi_2$ FoG column straddles the quadrupole zero-crossing (fractional residual
+ill-defined at the crossing bin) and, at $s\lesssim2\Mpch$, contains the
+genuine deep-FoG four-moment breakdown (\S\ref{sec:abacus-fog}).}
 \label{tab:abacus}
 \begin{tabular}{ll ccc ccc}
 \toprule
@@ -789,14 +919,14 @@ deep-FoG streaming-model breakdown).}
 $\log_{10}M\!\ge$ & $s$ range & G & S & N & G & S & N \\
 \midrule
 \multirow{3}{*}{$13.0$}
- & FoG ($<6$)        & $10.4\%$ & $4.5\%$ & $\mathbf{1.8\%}$ & $66\%$   & $49\%$  & $\mathbf{15\%}$ \\
- & quasi ($6$--$25$) & $1.7\%$ & $1.8\%$ & $1.7\%$ & $15.4\%$ & $3.6\%$ & $\mathbf{2.0\%}$ \\
- & large ($>25$)     & $0.4\%$ & $0.5\%$ & $0.5\%$          & $2.5\%$  & $\mathbf{1.5\%}$ & $\mathbf{1.5\%}$ \\
+ & FoG ($<6$)        & $11.2\%$ & $5.2\%$ & $\mathbf{1.4\%}$ & $65\%$   & $48\%$  & $\mathbf{4.0\%}$ \\
+ & quasi ($6$--$25$) & $1.0\%$ & $0.5\%$ & $\mathbf{0.4\%}$ & $14.3\%$ & $1.6\%$ & $\mathbf{0.7\%}$ \\
+ & large ($>25$)     & $0.2\%$ & $0.2\%$ & $0.2\%$          & $1.9\%$  & $\mathbf{1.1\%}$ & $\mathbf{1.1\%}$ \\
 \midrule
 \multirow{3}{*}{$13.5$}
- & FoG ($<6$)        & $3.8\%$ & $2.0\%$ & $\mathbf{1.9\%}$ & $79\%$  & $46\%$  & $\mathbf{19\%}$ \\
- & quasi ($6$--$25$) & $2.1\%$ & $1.9\%$ & $\mathbf{1.7\%}$ & $10.5\%$ & $2.7\%$ & $\mathbf{1.4\%}$ \\
- & large ($>25$)     & $0.4\%$ & $0.5\%$ & $0.4\%$          & $3.1\%$ & $\mathbf{2.4\%}$ & $\mathbf{2.4\%}$ \\
+ & FoG ($<6$)        & $5.2\%$ & $2.6\%$ & $\mathbf{1.0\%}$ & $78\%$  & $47\%$  & $\mathbf{26\%}$ \\
+ & quasi ($6$--$25$) & $0.9\%$ & $0.5\%$ & $\mathbf{0.4\%}$ & $7.9\%$ & $1.9\%$ & $\mathbf{1.0\%}$ \\
+ & large ($>25$)     & $0.2\%$ & $0.2\%$ & $0.2\%$          & $2.7\%$ & $\mathbf{2.0\%}$ & $\mathbf{2.0\%}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -807,56 +937,67 @@ $\log_{10}M\!\ge$ & $s$ range & G & S & N & G & S & N \\
 \caption{Streaming model vs.\ AbacusSummit \texttt{c000} halos
 ($\log_{10}M\ge13$, $z=0.2$, 25 boxes of $2\,\mathrm{Gpc}/h$). Points are the
 measured multipoles (per-mille errors); lines are the Gaussian (dotted),
-skew-$t$ (dashed) and NIG (solid) streaming models. The $\xi_2$ residual
-blow-ups at $s\lesssim6\Mpch$ are the quadrupole zero-crossing, not a model
-failure.}
+skew-$t$ (dashed) and NIG (solid) streaming models, bin-averaged over the
+measurement's $s$ bins (\S\ref{sec:binavg}). The $\xi_2$ residual blow-ups
+near $s\simeq5\Mpch$ are the quadrupole zero-crossing, not a model failure;
+the genuine model breakdown is $s\lesssim2\Mpch$.}
 \label{fig:abacus}
 \end{figure}
 
 \paragraph{Where NIG beats skew-$t$---and where it does not.} With per-mille
 errors a single diagonal $\chi^2/\mathrm{ndof}$ over $s>5\Mpch$ is dominated by
-the two bins straddling the FoG\,$\to$\,quasi-linear transition ($s\simeq6$--$8$,
+the bins straddling the FoG\,$\to$\,quasi-linear transition ($s\simeq6$--$8$,
 where the velocity-PDF shape matters most), and those $s$-bins are strongly
 correlated ($\sim3$ effective modes in 14), so the absolute values index
 ordering and volume rather than a calibrated goodness-of-fit. A lower-$s$-cut
 sweep makes the structure explicit ($\log_{10}M\ge13$, $\xi_2$, diagonal
-$\chi^2/\mathrm{ndof}$):
+$\chi^2/\mathrm{ndof}$, estimator-consistent comparison):
 \begin{center}
 \begin{tabular}{lccc}
 \toprule
 $\xi_2\ \chi^2/\mathrm{ndof}$ & $s>5$ & $s>8$ & $s>20$ \\
 \midrule
-Gaussian & $5866$ & $1123$ & $23$ \\
-skew-$t$ & $1721$ & $25$   & $4.1$ \\
-NIG      & $21$   & $9.3$  & $5.2$ \\
+Gaussian & $4924$ & $964$ & $20$ \\
+skew-$t$ & $1423$ & $13$   & $2.3$ \\
+NIG      & $4.8$   & $4.4$  & $3.0$ \\
 \bottomrule
 \end{tabular}
 \end{center}
 The large NIG-over-skew-$t$ margin lives almost entirely at that boundary:
-excluding the two $s\simeq6$--$8$ bins collapses the $83\times$ gap at $s>5$ to
-$2.6\times$ at $s>8$, and by $s>20$ the two are statistically tied (skew-$t$
-marginally closer). In fractional-residual terms NIG still genuinely beats
-skew-$t$ in the quasi-linear range ($1.0\%$ vs $2.3\%$) and ties it at large
-$s$. So NIG's quadrupole advantage is specifically the FoG\,$\to$\,quasi-linear
-\emph{transition}---consistent with the DEGRACE result that the velocity-PDF
-shape governs exactly that regime---whereas at larger $s$, where both are
-Kaiser-like, the four-moment family choice no longer matters. The Gaussian is
-decisively worst throughout, and deep in the FoG ($s<6$) even NIG breaks down
-($\sim20$--$34\%$ in $\xi_2$), the expected limit of any moment-based closure.
+excluding the $s\simeq6$--$8$ bins collapses the $\sim300\times$ gap at $s>5$
+to $3\times$ at $s>8$, and by $s>20$ the two are statistically tied (skew-$t$
+marginally closer). NIG at $s>5$ now sits within a few times the per-mille
+measurement error over the full quasi-linear-and-beyond range
+($\chi^2/\mathrm{ndof}=4.8$ with correlated bins), i.e.\ residuals of a few
+tenths of a percent. So NIG's quadrupole advantage is specifically the
+FoG\,$\to$\,quasi-linear \emph{transition}---consistent with the DEGRACE
+result that the velocity-PDF shape governs exactly that regime---whereas at
+larger $s$, where both are Kaiser-like, the four-moment family choice no
+longer matters. The Gaussian is decisively worst throughout, and in the
+deepest FoG ($s\lesssim2\Mpch$) even NIG breaks down ($+61\%$/$+37\%$ in
+$\xi_2$ at $s=1.1/1.4\Mpch$), the expected limit of any moment-based closure
+(\S\ref{sec:abacus-fog}).
 
 \subsection{Why the small-scale quadrupole is harder on AbacusSummit}
 \label{sec:abacus-fog}
 
-The small-scale clustering is reproduced less well on AbacusSummit than on the
-DEGRACE boxes, and chasing this down with the large Abacus volume uncovered two
-distinct \emph{binning} effects---one setting the monopole, one the small-$s$
-quadrupole---on top of a genuine physical difference. The streaming integral
-itself is converged ($n_y\!:\!600\!\to\!2400$, $n_\mu\!:\!100\!\to\!300$ move
-$\xi_2$ by $<0.3\%$ for $s>2\Mpch$) and the assembly code is shared with
-\S\ref{sec:validation}; the four contributors are: (i) the $\xi(r)$
-bin-centring that sets the monopole, (ii) the small-$r$ velocity-moment
-resolution that sets the $\xi_2$ FoG, (iii) a genuinely stronger physical FoG,
-and (iv) a zero-crossing metric inflation (Fig.~\ref{fig:fog}).
+The small-scale clustering initially appeared far worse on AbacusSummit than
+on the DEGRACE boxes (an apparent $\sim15\%$ NIG ``FoG failure'' vs a few
+percent), and chasing this down with the large Abacus volume uncovered
+\emph{three} distinct binning/comparison effects on top of one genuine
+physical difference. The streaming integral itself is converged
+($n_y\!:\!600\!\to\!4800$, $n_\mu\!:\!100\!\to\!300$, $y_{\max}$ doubled move
+$\xi_2$ by $<0.3\%$ even at $s\simeq1\Mpch$), the skew-$t$/NIG parameter maps
+never fall back to Gaussian anywhere on the integrand (integrand-weighted
+fallback fraction $=0$; the projected $|\gamma_1|\le1.4$, $\gamma_2\le5$ are
+well inside both domains), and the assembly code is shared with
+\S\ref{sec:validation}. The contributors are: (i) the \emph{output}-side
+multipole bin-centring of \S\ref{sec:binavg} (the dominant effect), (ii) the
+$\xi(r)$ input-abscissa bin-centring, (iii) the small-$r$ velocity-moment
+resolution, and (iv) a genuinely stronger, more leptokurtic FoG whose deepest
+scales ($s\lesssim2\Mpch$) are the real four-moment breakdown---plus a
+zero-crossing metric inflation that exaggerated everything
+(Fig.~\ref{fig:fog}).
 
 \begin{figure}[h]
 \centering
@@ -865,44 +1006,52 @@ and (iv) a zero-crossing metric inflation (Fig.~\ref{fig:fog}).
 radial pairwise-velocity dispersion $\sigma_r(r)$---AbacusSummit is
 $\sim1.3$--$2.3\times$ larger at small $r$. Middle: radial excess kurtosis
 $\kappa_r(r)$---more leptokurtic on AbacusSummit. Right: the small-scale
-quadrupole $\xi_2(s)$, measurement (points) and NIG streaming model (lines). The
+quadrupole $\xi_2(s)$, measurement (points) and NIG streaming model (lines,
+bin-averaged; \texttt{scripts/plot\_abacus\_vs\_degrace\_fog.py}). The
 stronger AbacusSummit FoG flips $\xi_2$ \emph{positive} at $s\lesssim5\Mpch$; the
 model, built from $\xi(r)$ and the moments alone, reproduces the sign of each
 simulation independently.}
 \label{fig:fog}
 \end{figure}
 
-\paragraph{(i) $\xi(r)$ bin-centring sets the monopole (report-wide).} The
+\paragraph{(i) Output-side multipole bin-centring (report-wide; the dominant
+effect here).} \S\ref{sec:binavg} in full: pycorr's multipole per $s$ bin is an
+$s^2$-weighted bin average, and evaluating the model at the geometric bin
+centre is first-order wrong where $\xi_\ell$ is curved. The strong Abacus FoG
+puts the $\xi_2$ curvature and its zero crossing exactly in the
+$s\simeq2$--$6\Mpch$ bins, so on AbacusSummit this comparison artefact
+masqueraded as a physical FoG failure: bin-averaging the model collapses the
+NIG FoG median from $14.9\%$ to $4.0\%$ ($\log_{10}M\ge13$) and the
+quasi-linear monopole from $1.7\%$ to $0.4\%$. On DEGRACE the same artefact
+was hidden by (ii) cancelling it.
+
+\paragraph{(ii) $\xi(r)$ input-abscissa bin-centring (report-wide).} The
 monopole integrates $(1+\xi(r))$, so it is sensitive to the tabulated $\xi(r)$.
 We had stored $\xi$ against the \emph{geometric} bin centre, but the estimator's
 $\xi$ in a bin is the pair-count-weighted average, whose effective separation is
 the \emph{pair-weighted} mean (pycorr's \texttt{return\_sep}). For steep $\xi(r)$
 in wide bins the geo-centre under-estimates $\xi(r)$ by $\sim2\%$, which
-fortuitously \emph{cancelled} the streaming model's real $\sim+1.7\%$ monopole
-over-prediction---making the coarse-grid monopole look sub-percent. Using the
-pair-weighted $r$ (or, equivalently, fine bins where geo$\,\approx\,$pair-weighted)
-removes the cancellation and reveals the honest $\sim1.7\%$ quasi-linear monopole.
-This is \emph{report-wide}: re-checked on DEGRACE ($\log_{10}M\ge13$) the NIG
-monopole moves from $0.24\%$ (geo) to $1.76\%$ (pair-weighted), so the
-sub-percent monopole quoted in \S\ref{sec:massbins} carries the same artefact ---
-the true streaming-model monopole accuracy is $\sim1.7\%$, consistent across both
-simulations. \texttt{measure\_abacus.py}/\texttt{streaming\_vs\_abacus.py} now
-store and use the pair-weighted separation.
+fortuitously \emph{cancelled} the $+1.7$--$1.9\%$ over-prediction of (i) on the
+DEGRACE grids---making the geo-centred, centre-evaluated monopole look
+sub-percent for the wrong reason (\S\ref{sec:binavg}).
+\texttt{measure\_abacus.py}/\texttt{streaming\_vs\_abacus.py} store and use the
+pair-weighted separation; the DEGRACE pipeline computes its expectation from
+the measured $\xi$ (\texttt{numerics.binning.pair\_weighted\_centres}).
 
-\paragraph{(ii) Velocity-moment $r$-resolution sets the $\xi_2$ FoG.} The
+\paragraph{(iii) Velocity-moment $r$-resolution sets the $\xi_2$ FoG.} The
 small-$r$ moments vary rapidly ($\gamma_r$ flips sign near $r\sim1.5\Mpch$), so
 the small-$s$ quadrupole is sensitive to their $r$-sampling. The production grid
 ($10$ bins below $r=6\Mpch$) under-resolves them; re-measuring on a $\sim3\times$
 finer grid ($29$ bins below $6\Mpch$, down to $r=0.3\Mpch$) roughly \emph{halves}
-the small-$s$ $\xi_2$ residual ($18\%\!\to\!6\%$ at $s=2.3$, $16\%\!\to\!5\%$ at
-$s=3.0$; FoG median $34\%\!\to\!15\%$), with a further doubling to $59$ bins
-moving $\xi_2$ by $<2\%$ (converged). Unlike (i), this needs finer
-\emph{measurement} of the moments---pair-weighting $\xi(r)$ alone does \emph{not}
-fix the $\xi_2$ FoG. The fine grid cures both (i) and (ii) at once and is now the
+the small-$s$ $\xi_2$ residual, with a further doubling to $59$ bins
+moving $\xi_2$ by $<2\%$ (converged). Unlike (i)/(ii), this needs finer
+\emph{measurement} of the moments---fixing the comparison alone does \emph{not}
+fix the $\xi_2$ FoG. The fine grid is now the
 default; Table~\ref{tab:abacus} uses it.
 
-\paragraph{(iii) A stronger, more non-Gaussian Fingers-of-God.} What remains
-after the binning effects are accounted for is \emph{physical}: the directly measured
+\paragraph{(iv) A stronger, more non-Gaussian Fingers-of-God.} What remains
+after the comparison and binning effects are accounted for is \emph{physical}:
+the directly measured
 pairwise-velocity moments differ substantially at small $r$---the radial
 dispersion $\sigma_r$ is $\sim1.3$--$2.3\times$ larger on AbacusSummit
 ($\sim400\kms$ at $r\sim1$--$5\Mpch$ vs $\sim190$--$290\kms$ on DEGRACE), and the
@@ -911,11 +1060,27 @@ expected: AbacusSummit is a high-force-resolution $N$-body with CompaSO halo
 velocities, whereas the DEGRACE/GLAM boxes use a particle-mesh code (and a
 different halo finder, cosmology and redshift) that \emph{under-resolves}
 small-scale velocities---$\sigma_r\simeq400\kms$ for $10^{13}M_\odot/h$ haloes is
-the physically realistic value. A stronger, more leptokurtic FoG is simply a
-harder target for any four-moment closure: even on the converged grid the
-small-$s$ residual ($\sim5$--$14\%$ at $s=2$--$6\Mpch$) stays larger than on the
-lower-dispersion DEGRACE boxes, and the deepest FoG ($s\lesssim2\Mpch$, where it
-remains $\gtrsim70\%$) is the genuine streaming-model breakdown.
+the physically realistic value. A stronger, more leptokurtic FoG is a
+harder target for any four-moment closure---but the failure is confined to the
+deepest FoG: with the consistent comparison, NIG reproduces the Abacus
+$\xi_2$ to $\sim1$--$4\%$ over $s=2.3$--$6\Mpch$, and the genuine breakdown is
+$s\lesssim2\Mpch$, where it over-predicts the (positive) $\xi_2$ by
+$+61\%/+37\%/+10\%$ at $s=1.1/1.4/1.8\Mpch$ and under-predicts $\xi_0$ by
+$2$--$4\%$.
+
+\paragraph{The Abacus empirical-PDF test: the deep-FoG residual is the
+closure, not the numerics.} Repeating the \S\ref{sec:empirical} test on two
+Abacus boxes ($3.6\times10^7$ cylinder pairs;
+\texttt{scripts/empirical\_pdf\_abacus.py}) settles the attribution: fed the
+\emph{measured} $\mathcal{P}(\vlos|r_\perp,r_\parallel)$, the identical
+integral reproduces the same boxes' $\xi_0$ to $\le0.9\%$ at every scale down
+to $s=1.1\Mpch$ and $\xi_2$ to $1.5$--$6.6\%$ over $s=1.1$--$3.8\Mpch$---where
+NIG is $+61\%$ off. The framework, geometry, quadrature and inputs are
+therefore exact even in the deepest Abacus FoG; what breaks at
+$s\lesssim2\Mpch$ is the four-moment PDF family. The same pair histogram also
+cross-validates the moment pipeline independently: the LOS moments projected
+from the \texttt{PairVel.jl} $c_{ij}$ agree with the histogram's own
+mean/dispersion/skewness/kurtosis to $\sim1$--$2\%$ cell by cell.
 
 \paragraph{The model tracks the sign---so it is not a measurement bug.} The
 stronger AbacusSummit FoG is large enough to flip the small-scale quadrupole
@@ -929,41 +1094,58 @@ the moment-based prediction) agreeing on the unusual positive sign rules out a
 corrupted $\xi_2$ measurement; the behaviour is set by the input velocity
 statistics.
 
-\paragraph{(iv) A zero-crossing metric artefact.} Because its FoG is stronger,
+\paragraph{(v) A zero-crossing metric artefact.} Because its FoG is stronger,
 AbacusSummit's $\xi_2$ \emph{crosses zero} at $s\simeq5\Mpch$, inside the dip
-window, whereas DEGRACE's $\xi_2$ stays a clean negative trough there. The
-fractional residual therefore exaggerates the contrast: at $s=1$--$3\Mpch$ the
-two are in fact comparable (NIG $\sim34\%$ vs $\sim28\%$), and the dramatic
-$50\%$ vs $4.5\%$ gap at $s=3$--$5.5\Mpch$ is largely $|\xi_2|\!\to\!0$ inflating
-the denominator. Either way, the small-scale quadrupole on a high-fidelity FoG is
-the regime where a four-moment PDF is genuinely insufficient---the rung of the
-ladder (\S\ref{sec:conclusions}) that calls for a measured/emulated
+window, whereas DEGRACE's $\xi_2$ stays a clean negative trough there. Any
+fractional residual near the crossing divides by $|\xi_2|\!\to\!0$ (e.g.\ the
+crossing bin at $s=4.85$ carries $|\xi_2|\simeq0.05$ against
+$\xi_0\simeq3.4$), so single-bin percentages there index the denominator, not
+the model. With the consistent comparison this mostly evaporates---the
+crossing bin sits at $+3\%$---and what survives everywhere is the
+$s\lesssim2\Mpch$ deep-FoG closure limit: the rung of the ladder
+(\S\ref{sec:conclusions}) that calls for a measured/emulated
 $\mathcal{P}(\vlos\,|\,r_\perp,r_\parallel)$.
 
 \section{Conclusions}
 \label{sec:conclusions}
 
-\texttt{liulu}'s streaming model is implemented correctly and performs at the
-expected, literature-consistent accuracy: $\xi_0$ to $1\text{--}2\%$ and
-skew-$t$ $\xi_2$ to a few percent on quasi-linear scales. The quadrupole-dip
+\texttt{liulu}'s streaming model is implemented correctly, and---compared to
+the measurement as the estimator defines it (\S\ref{sec:binavg})---performs at
+or beyond the expected, literature-consistent accuracy: $\xi_0$ to a few per
+mille at $s>3\Mpch$ and skew-$t$ $\xi_2$ to a few percent on quasi-linear
+scales. Model-vs-measurement comparisons must be \emph{estimator-consistent}:
+the model multipoles bin-averaged with $s^2$ weight
+(\texttt{multipoles\_binned}) and $\xi(r)$ tabulated at pair-weighted
+separations. Each side is an $\mathcal{O}(2\%)$ effect on the steep monopole
+and first-order in the FoG quadrupole curvature; on the DEGRACE grids the two
+happened to cancel (hiding both), and on AbacusSummit the surviving output-side
+artefact masqueraded as a $\sim15\%$ small-$s$ quadrupole ``failure'' that is
+in fact $\sim4\%$.
+
+The quadrupole-dip
 residual at $s\sim3\text{--}5\Mpch$ is \emph{not} a numerical or measurement
 problem---it is the intrinsic limitation of the four-moment skew-$t$ velocity
 PDF in the FoG$\to$Kaiser transition, where the distinct-halo pairwise-velocity
 PDF is skewed and leptokurtic (from the intrinsic non-Gaussianity of the
 velocity field plus an environmental superposition over pairs at fixed
 separation; there is no 1-halo term for distinct haloes). The definitive
-empirical-PDF test (Section~\ref{sec:empirical}) confirms this: feeding the
-measured velocity PDF through the exact streaming integral roughly halves the
-quadrupole residual. The bulk of the dip is therefore \emph{recoverable} with a
+empirical-PDF test (Section~\ref{sec:empirical}), with its own estimator
+artefacts now fixed, seals this: feeding the
+measured velocity PDF through the identical streaming integral reproduces the
+measurement to $\sim1\%$ in $\xi_0$ at every scale down to $s\sim1\Mpch$ and to
+a few percent in $\xi_2$---the framework and numerics are exact, and the
+parametric gap is the PDF shape. The dip is therefore \emph{recoverable} with a
 better velocity-PDF model. Concretely (Section~\ref{sec:gh}), replacing the
 skew-$t$ with a generalised-hyperbolic (NIG) PDF---the same four moments, a
-Gaussian-mixture shape---reduces the quadrupole-dip residual from $35\%$ to
-$\sim3\%$ while keeping the monopole at $\sim1\%$, leaving only a small
-($\lesssim$ few percent) irreducible $>$\,four-moment floor.
+Gaussian-mixture shape---reduces the quadrupole-dip residual from $34\%$ to
+$\sim3\%$ while keeping the monopole at a few per mille, leaving only a small
+($\lesssim$ few percent) irreducible $>$\,four-moment floor on these scales;
+the genuine four-moment breakdown is confined to the deepest FoG
+($s\lesssim2\Mpch$).
 
 A high-S/N validation over 100 fiducial boxes and four mass cuts
 (Section~\ref{sec:massbins}) confirms this and shows it is robust to tracer
-bias: NIG improves the $\xi_2$ fit over the skew-t by $\sim10$--$25\times$ in
+bias: NIG improves the $\xi_2$ fit over the skew-t by $\sim17$--$29\times$ in
 $\chi^2/\mathrm{ndof}$ for the well-populated samples and is statistically tied
 only at the shot-noise-limited $\log_{10}M\ge14$ cut. The NIG/GH PDF is now
 implemented in \texttt{liulu} as a drop-in \texttt{VelocityPDF}
@@ -979,16 +1161,17 @@ measured-PDF emulator for the last percent.
 Finally, an independent cross-validation on 25 AbacusSummit \texttt{c000} boxes
 (\S\ref{sec:abacus}; $200\,(\mathrm{Gpc}/h)^3$, Planck cosmology, $z=0.2$)
 reproduces the same hierarchy on a wholly different simulation: the Gaussian PDF
-is worst at every scale, NIG and skew-$t$ recover the monopole to $\sim1$--$2\%$
-and the quasi-linear quadrupole to $\sim2\%$, and---now resolved at per-mille
-precision---NIG's quadrupole advantage over skew-$t$ is concentrated at the
+is worst at every scale, NIG recovers the monopole to $\sim0.2$--$0.4\%$
+and the quasi-linear quadrupole to $\sim0.7$--$1\%$ (residuals within a few
+times the per-mille measurement errors at $s>5\Mpch$), and NIG's quadrupole
+advantage over skew-$t$ is concentrated at the
 FoG\,$\to$\,quasi-linear transition ($s\simeq6$--$8\Mpch$) and narrows to a
-statistical tie by $s\gtrsim20\Mpch$, where both reduce to Kaiser. The Abacus
-volume also corrected a methodological point that applies report-wide
-(\S\ref{sec:abacus-fog}): the previously-quoted \emph{sub}-percent monopole was a
-$\xi(r)$ bin-centring artefact (geometric vs pair-weighted bin separation), and
-the honest streaming-model monopole accuracy is $\sim1.7\%$ on both DEGRACE and
-AbacusSummit. The streaming-model conclusions are thus not specific to one
-simulation or cosmology.
+statistical tie by $s\gtrsim20\Mpch$, where both reduce to Kaiser. It was the
+Abacus volume that exposed the comparison-side binning artefacts
+(\S\ref{sec:binavg}, \S\ref{sec:abacus-fog}), and its stronger, more
+leptokurtic FoG---whose deep-FoG breakdown the Abacus empirical-PDF test pins
+on the four-moment closure, not the framework---makes the cross-validation a
+genuinely independent one. The streaming-model conclusions are thus not
+specific to one simulation or cosmology.
 
 \end{document}

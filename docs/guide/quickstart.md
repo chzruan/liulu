@@ -55,14 +55,31 @@ converts them to the canonical central moments `c_ij` internally (see
 model = StreamingModel(xi_real, NIGPDF(moments), aH=aH, y_max=120.0)
 
 s = np.geomspace(1.0, 50.0, 19)
-mp = model.multipoles(s, ell_max=4)
-xi0, xi1, xi2, xi3, xi4 = mp          # odd multipoles are ~0 by symmetry
+mp = model.multipoles(s, ell_max=4)   # dict {0: xi0(s), 2: xi2(s), 4: xi4(s)}
 
-print(np.c_[s, s**2 * xi0, s**2 * xi2])
+print(np.c_[s, s**2 * mp[0], s**2 * mp[2]])
 ```
 
-`multipoles` returns an array indexed by $\ell$; take `mp[0]`, `mp[2]`, `mp[4]`
+`multipoles` returns a dict keyed by even $\ell$; take `mp[0]`, `mp[2]`, `mp[4]`
 for the monopole, quadrupole, hexadecapole.
+
+!!! warning "Comparing to a measured (binned) multipole? Bin-average the model."
+    A pair-count estimator (e.g. pycorr) reports the $s^2$-weighted **average
+    of $\xi_\ell$ over each $s$ bin**, not its value at the bin centre.
+    Point-evaluating the model at geometric bin centres over-predicts the
+    steep monopole by $\sim$1.7% for typical log-spaced bins and is
+    first-order wrong wherever $\xi_\ell$ is curved (the Fingers-of-God
+    quadrupole, zero crossings). Compare with
+
+    ```python
+    mp = model.multipoles_binned(s_edges, ell_max=4)   # same bin edges as the measurement
+    ```
+
+    and tabulate the input $\xi(r)$ at the **pair-weighted** bin separation
+    (pycorr's `return_sep`, or
+    `liulu.numerics.binning.pair_weighted_centres`). See
+    [Validation](../validation.md#compare-like-with-like) for what happens if
+    you don't.
 
 ## 4. Swap the PDF
 

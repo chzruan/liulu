@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from liulu import StreamingModel
 from liulu.physics.velocity_pdf import SkewTPDF, GaussianPDF, NIGPDF
-from empirical_pdf_test import build_skewt_and_xi, EmpiricalPDF, DATA, DV
+from empirical_pdf_test import build_skewt_and_xi, EmpiricalPDF, DATA, DV, S_EDGES
 
 Y_MAX = 30.0
 
@@ -36,7 +36,10 @@ def main():
 
     nigpdf = NIGPDF(mm)
     import warnings; warnings.simplefilter("ignore")
-    mk = lambda pdf: StreamingModel(xi_real, pdf, aH=aH, y_max=Y_MAX, n_y=600).multipoles(s_c, ell_max=4)
+    # bin-averaged over the measurement's s bins (estimator-consistent)
+    edges_keep = S_EDGES[: keep.sum() + 1]
+    mk = lambda pdf: StreamingModel(xi_real, pdf, aH=aH, y_max=Y_MAX,
+                                    n_y=600).multipoles_binned(edges_keep, ell_max=4)
     g = mk(GaussianPDF(mm)); st = mk(SkewTPDF(mm)); ni = mk(nigpdf); em = mk(emp)
 
     print(f"\n{'s':>6} | {'xi2_meas':>9} {'err':>6} {'gauss':>9} {'skewt':>9} {'NIG(GH)':>9} {'emp':>9}")

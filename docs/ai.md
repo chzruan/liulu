@@ -36,6 +36,16 @@ and multipoles $\xi_0,\xi_2,\xi_4$. Entry point: `from liulu import StreamingMod
 
 ## Gotchas that have bitten before
 
+- **Compare to binned measurements with `multipoles_binned(s_edges)`, never
+  `multipoles(s_centres)`.** A pair-count estimator (pycorr) reports the
+  $s^2$-weighted bin average; centre evaluation over-predicts the steep
+  $\xi_0$ by ~1.7% (log bins) and is first-order wrong through the FoG
+  $\xi_2$ curvature/zero-crossing — on AbacusSummit it masqueraded as a ~15%
+  "FoG failure" (truth: ~4%). Likewise tabulate $\xi(r)$ at the
+  **pair-weighted** separation (pycorr `return_sep`, or
+  `numerics.binning.pair_weighted_centres`), not the geometric centre (~−2%
+  on steep $\xi$). The two artefacts *cancelled* on the DEGRACE grids —
+  a sub-percent match can be two ~2% bugs hiding each other.
 - **`n_y >= 300`** in `StreamingModel`. Below that the Fingers-of-God dip in
   $\xi_2$ ($s\sim3$–$5$) is under-resolved and any fit/objective on it is biased.
 - **`TabulatedXi` defaults to log–log** interpolation (near-exact for power-law
@@ -75,6 +85,7 @@ fails to generalise across bias and gravity). Evidence: [Validation](validation.
 | velocity PDFs | `liulu/physics/velocity_pdf.py` |
 | LOS projection | `liulu/physics/los_projection.py` |
 | interpolation | `liulu/numerics/interpolation.py` |
+| bin geometry (pair-weighted centres) | `liulu/numerics/binning.py` |
 | Hankel transforms | `liulu/numerics/hankel.py` |
 | tests | `liulu/tests/` |
 | spec | `plan.md` |

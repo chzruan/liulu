@@ -21,7 +21,7 @@ sys.path.insert(0, "scripts")
 from liulu import StreamingModel
 from liulu.physics.velocity_pdf import (
     GaussianPDF, SkewTPDF, NIGPDF, TabulatedGHPDF, scale_dependent_lambda)
-from empirical_pdf_test import build_skewt_and_xi, DATA
+from empirical_pdf_test import build_skewt_and_xi, DATA, S_EDGES
 
 Y_MAX = 120.0
 
@@ -39,7 +39,9 @@ def main():
     lt = np.load(DATA / "gh_lambda_table.npz")
     lam_call = scale_dependent_lambda(lt["rp_c"], lt["rpar_c"], lt["lam"], fill=-0.5)
 
-    mk = lambda pdf: StreamingModel(xi_real, pdf, aH=aH, y_max=Y_MAX).multipoles(s, ell_max=4)
+    # bin-averaged over the measurement's s bins (estimator-consistent)
+    mk = lambda pdf: StreamingModel(xi_real, pdf, aH=aH,
+                                    y_max=Y_MAX).multipoles_binned(S_EDGES, ell_max=4)
     models = {
         "Gaussian":        (mk(GaussianPDF(mm)),                       "C1", ":",  1.5),
         "skew-t":          (mk(SkewTPDF(mm)),                          "C3", "--", 1.8),
