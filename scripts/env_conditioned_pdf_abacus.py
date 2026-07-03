@@ -1,0 +1,432 @@
+"""Environment-conditioned pairwise-velocity PDF on AbacusSummit c000:
+measurements M1-M4 of docs/env_superposition_note.tex.
+
+M1  Pair environment: (1+delta_R) at the minimum-image pair midpoint, R=10 and
+    15 Mpc/h spherical top-hat, density traced by ALL haloes in the reduced
+    catalogue (the M>=13 sample is too sparse: <N(R=10)> ~ 1.6). The pair's
+    own two members are subtracted analytically (each contributes
+    1/(nbar_tr V_R) to 1+delta when within R of the midpoint).
+M2  Conditioned PDF: per-(r_perp, r_par) cell and per density slice (sextiles
+    of the pair-weighted 1+delta at r3d<10), the first four moments of
+    v_los -- the direct test of H1 (fixed-environment Gaussianity at small r)
+    and of the mixture budget (how much of the global kurtosis/skewness the
+    across-slice terms explain, Eq. 3-6 of the note).
+M3  Mixture reconstruction at the PDF level: per representative FoG cell,
+    KL(empirical || sum of slice Gaussians) vs KL(empirical || NIG at the
+    cell's own four moments) vs Gaussian.
+M4  Density-split streaming: a semi-parametric GaussianMixturePDF -- slice
+    weights w_q(r_perp,r_par) and slice (m_q, sigma_q) measured from the
+    pairs, Gaussian components analytic in v -- run through the identical
+    streaming integral (y_max = 40) and scored against the same boxes'
+    multipoles, with NIG and the raw empirical PDF as baselines.
+
+Usage:
+  --phase N   build the per-phase raw pair cache (positions read once;
+              ~8 GB RAM, ~10 min; cache ~1 GB under data/measurements/)
+  (no args)   run the M2/M3/M4 analysis from the caches
+"""
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import h5py
+from scipy.spatial import cKDTree
+from scipy import fft as sfft
+from scipy.interpolate import RegularGridInterpolator
+
+sys.path.insert(0, "scripts")
+import warnings
+warnings.simplefilter("ignore")
+
+import measure_abacus as MA
+import streaming_vs_abacus as SVA
+from calibrate_gh_lambda import gh_on_grid, kl
+from empirical_pdf_test import EmpiricalPDF
+from liulu import StreamingModel
+from liulu.physics.base import VelocityPDF
+from liulu.physics.velocity_pdf import (NIGPDF, SkewTPDF,
+                                        _nig_params_from_moments, _gh_density)
+
+OUTDIR = Path("data/measurements/abacus_envpdf")
+ABACUS_DIR = "data/measurements/abacus_c000_z0p2_fine_M13p0"
+PHASES = [0, 1]
+LOGM_MIN = 13.0
+RP_MAX, RPAR_MAX, VMAX = 15.0, 40.0, 4500.0
+DRP = DRPAR = 0.5
+R_SMOOTH = (10.0, 15.0)
+N_GRID = 400
+N_SLICE = 6
+CHUNK = 20_000_000
+
+
+# ── M1: per-phase pair cache with midpoint densities ─────────────────────
+
+def tophat_smooth(counts, box, R):
+    """FFT spherical top-hat smoothing of a gridded counts field."""
+    n = counts.shape[0]
+    ck = sfft.rfftn(counts.astype(np.float32))
+    k1 = 2 * np.pi * sfft.fftfreq(n, d=box / n)
+    kz = 2 * np.pi * sfft.rfftfreq(n, d=box / n)
+    KR = R * np.sqrt(k1[:, None, None] ** 2 + k1[None, :, None] ** 2
+                     + kz[None, None, :] ** 2)
+    KR = np.where(KR > 0, KR, 1e-12)
+    W = 3.0 * (np.sin(KR) - KR * np.cos(KR)) / KR ** 3
+    W[0, 0, 0] = 1.0
+    return sfft.irfftn(ck * W.astype(np.complex64), s=counts.shape)
+
+
+def build_phase(ph):
+    OUTDIR.mkdir(parents=True, exist_ok=True)
+    cache = OUTDIR / f"pairs_ph{ph:03d}.npz"
+    if cache.is_file():
+        print(f"ph{ph:03d}: cached", flush=True)
+        return
+    t0 = time.time()
+    path = MA.TEMPLATE.format(ph)
+    with h5py.File(path, "r") as f:
+        box = float(f.attrs["BoxSize"])
+        mass = f["mass"][:]
+        full = f["position"][:]
+        pos_all = np.mod((full + box / 2.0).astype(np.float64), box)
+        del full
+        sel = np.log10(mass) >= LOGM_MIN
+        del mass
+        pos = pos_all[sel]
+        full = f["velocity"][:]
+        vel = full[sel].astype(np.float64)
+        del full
+    n_all = len(pos_all)
+    nbar_tr = n_all / box ** 3
+    print(f"ph{ph:03d}: {n_all:,} density tracers (nbar={nbar_tr:.2e}), "
+          f"{len(pos):,} sample haloes ({time.time()-t0:.0f}s)", flush=True)
+
+    # gridded counts (NGP; cells 5 Mpc/h << R) -> smoothed (1+delta) fields
+    t1 = time.time()
+    cell = box / N_GRID
+    idx = np.floor(pos_all / cell).astype(np.int64) % N_GRID
+    flat = (idx[:, 0] * N_GRID + idx[:, 1]) * N_GRID + idx[:, 2]
+    counts = np.bincount(flat, minlength=N_GRID ** 3).reshape(
+        N_GRID, N_GRID, N_GRID).astype(np.float32)
+    del idx, flat, pos_all
+    mean_c = n_all / N_GRID ** 3
+    fields = {R: (tophat_smooth(counts, box, R) / mean_c).astype(np.float32)
+              for R in R_SMOOTH}
+    del counts
+    print(f"ph{ph:03d}: density fields built ({time.time()-t1:.0f}s)", flush=True)
+
+    # pair enumeration + midpoint density lookup
+    t2 = time.time()
+    tree = cKDTree(pos, boxsize=box)
+    pairs = tree.query_pairs(float(np.hypot(RP_MAX, RPAR_MAX)),
+                             output_type="ndarray")
+    out = {k: [] for k in ("rp", "rpar", "dvz", "opd10", "opd15")}
+    kept = 0
+    for k0 in range(0, len(pairs), CHUNK):
+        pi = pairs[k0:k0 + CHUNK]
+        i, j = pi[:, 0], pi[:, 1]
+        d = pos[i] - pos[j]
+        d -= box * np.round(d / box)
+        rp = np.hypot(d[:, 0], d[:, 1])
+        dz = d[:, 2]
+        dvz = (vel[i, 2] - vel[j, 2]) * np.sign(dz)
+        m = (rp < RP_MAX) & (np.abs(dz) < RPAR_MAX) & (np.abs(dvz) < VMAX)
+        mid = np.mod(pos[i[m]] - 0.5 * d[m], box)
+        gi = np.floor(mid / cell).astype(np.int64) % N_GRID
+        halfd = 0.5 * np.linalg.norm(d[m], axis=1)
+        out["rp"].append(rp[m].astype(np.float32))
+        out["rpar"].append(np.abs(dz)[m].astype(np.float32))
+        out["dvz"].append(dvz[m].astype(np.float32))
+        for R, key in zip(R_SMOOTH, ("opd10", "opd15")):
+            opd = fields[R][gi[:, 0], gi[:, 1], gi[:, 2]].astype(np.float64)
+            self_term = 2.0 * (halfd < R) / (nbar_tr * 4.0 / 3.0 * np.pi * R ** 3)
+            out[key].append(np.maximum(opd - self_term, 0.0).astype(np.float32))
+        kept += int(m.sum())
+    print(f"ph{ph:03d}: {len(pairs):,} pairs, {kept:,} kept "
+          f"({time.time()-t2:.0f}s)", flush=True)
+    np.savez(cache, **{k: np.concatenate(v) for k, v in out.items()},
+             nbar_tr=nbar_tr, n_sample=len(pos), box=box)
+
+
+# ── analysis helpers ─────────────────────────────────────────────────────
+
+def load_pairs():
+    arr = {k: [] for k in ("rp", "rpar", "dvz", "opd10", "opd15")}
+    for ph in PHASES:
+        z = np.load(OUTDIR / f"pairs_ph{ph:03d}.npz")
+        for k in arr:
+            arr[k].append(z[k])
+    return {k: np.concatenate(v) for k, v in arr.items()}
+
+
+def cell_slice_moments(P, opd_key, edges):
+    """Per-(rp,rpar) cell, per density slice: counts and v-moment sums."""
+    n_rp = int(RP_MAX / DRP)
+    n_rpar = int(RPAR_MAX / DRPAR)
+    irp = np.minimum((P["rp"] / DRP).astype(np.int32), n_rp - 1)
+    irpar = np.minimum((P["rpar"] / DRPAR).astype(np.int32), n_rpar - 1)
+    isl = np.clip(np.searchsorted(edges, P[opd_key]) - 1, 0, N_SLICE - 1)
+    flat = (irp.astype(np.int64) * n_rpar + irpar) * N_SLICE + isl
+    nbins = n_rp * n_rpar * N_SLICE
+    v = P["dvz"].astype(np.float64)
+    sums = {}
+    sums["n"] = np.bincount(flat, minlength=nbins).astype(np.float64)
+    for p in (1, 2, 3, 4):
+        sums[p] = np.bincount(flat, weights=v ** p, minlength=nbins)
+    shape = (n_rp, n_rpar, N_SLICE)
+    return {k: a.reshape(shape) for k, a in sums.items()}
+
+
+def moments_from_sums(S):
+    """(mean, var, gamma1, gamma2) from raw power sums; NaN where n<30."""
+    with np.errstate(all="ignore"):
+        n = S["n"]
+        m1 = S[1] / n
+        m2 = S[2] / n - m1 ** 2
+        m3 = S[3] / n - 3 * m1 * S[2] / n + 2 * m1 ** 3
+        m4 = (S[4] / n - 4 * m1 * S[3] / n + 6 * m1 ** 2 * S[2] / n
+              - 3 * m1 ** 4)
+        g1 = m3 / m2 ** 1.5
+        g2 = m4 / m2 ** 2 - 3.0
+        bad = n < 30
+        for a in (m1, m2, g1, g2):
+            a[bad] = np.nan
+    return m1, m2, g1, g2
+
+
+class MixturePDF(VelocityPDF):
+    """Semi-parametric density-split mixture: measured slice weights and
+    moments per (r_perp, r_par); components analytic in v, either Gaussian
+    (slice mean+sigma) or NIG (slice mean+sigma+skewness+kurtosis via the
+    closed-form inversion, Gaussian fallback outside the NIG domain).
+    Falls back to `fallback` (global NIG) where cell statistics are poor."""
+
+    def __init__(self, S, m1, m2, g1, g2, fallback, components="gauss",
+                 min_cell=500, min_slice=30):
+        self.components = components
+        n_rp, n_rpar, _ = S["n"].shape
+        rp_c = (np.arange(n_rp) + 0.5) * DRP
+        rpar_c = (np.arange(n_rpar) + 0.5) * DRPAR
+        tot = S["n"].sum(axis=2)
+        w = S["n"] / np.maximum(tot[:, :, None], 1.0)
+        ok = (tot >= min_cell) & np.all(
+            (S["n"] >= min_slice) | (w < 1e-3), axis=2) & np.all(
+            np.isfinite(np.where(w > 1e-3, m2, 1.0)) &
+            (np.where(w > 1e-3, m2, 1.0) > 0), axis=2)
+        # edge-pad grids to zero separation (cf. EmpiricalPDF)
+        rp_g = np.concatenate([[0.0], rp_c])
+        rpar_g = np.concatenate([[0.0], rpar_c])
+
+        def pad(a):
+            a = np.concatenate([a[:1], a], axis=0)
+            return np.concatenate([a[:, :1], a], axis=1)
+        kw = dict(method="linear", bounds_error=False, fill_value=np.nan)
+        self._interp = []
+        for q in range(N_SLICE):
+            m1q = np.where(np.isfinite(m1[:, :, q]), m1[:, :, q], 0.0)
+            m2q = np.where(np.isfinite(m2[:, :, q]) & (m2[:, :, q] > 0),
+                           m2[:, :, q], 1.0)
+            g1q = np.where(np.isfinite(g1[:, :, q]), g1[:, :, q], 0.0)
+            g2q = np.where(np.isfinite(g2[:, :, q]), g2[:, :, q], 0.0)
+            self._interp.append(tuple(
+                RegularGridInterpolator((rp_g, rpar_g), pad(a), **kw)
+                for a in (w[:, :, q], m1q, np.sqrt(m2q), g1q, g2q)))
+        self._ok = RegularGridInterpolator((rp_g, rpar_g),
+                                           pad(ok.astype(np.float64)), **kw)
+        self._fallback = fallback
+
+    def __call__(self, v_los, r_perp, r_par):
+        v, rp, rpar = np.broadcast_arrays(
+            np.asarray(v_los, float), np.asarray(r_perp, float),
+            np.asarray(r_par, float))
+        pts = np.column_stack([rp.ravel(), rpar.ravel()])
+        vf = v.ravel()
+        p = np.zeros(v.size)
+        wsum = np.zeros(v.size)
+        for wi, mi, si, g1i, g2i in self._interp:
+            w = wi(pts)
+            m = mi(pts)
+            s = np.maximum(si(pts), 1.0)
+            z = (vf - m) / s
+            comp = np.exp(-0.5 * z * z) / (s * np.sqrt(2 * np.pi))
+            if self.components == "nig":
+                g1 = g1i(pts)
+                g2 = g2i(pts)
+                with np.errstate(all="ignore"):
+                    al, be, de, mu, valid = _nig_params_from_moments(
+                        m, s ** 2, g1, g2)
+                    pn = _gh_density(vf, al, be, de, -0.5, mu)
+                use = valid & np.isfinite(pn) & (pn >= 0)
+                comp = np.where(use, pn, comp)
+            p += w * comp
+            wsum += w
+        with np.errstate(invalid="ignore"):
+            p = np.where(wsum > 0, p / np.where(wsum > 0, wsum, 1.0), np.nan)
+        good = (self._ok(pts) > 0.5) & np.isfinite(p)
+        if not np.all(good):
+            pf = self._fallback(v, rp, rpar).ravel()
+            p = np.where(good, p, pf)
+        return p.reshape(v.shape)
+
+
+# ── analysis driver ──────────────────────────────────────────────────────
+
+def analyse():
+    P = load_pairs()
+    npair = len(P["rp"])
+    r3d = np.hypot(P["rp"], P["rpar"])
+    print(f"{npair:,} pairs loaded ({len(PHASES)} phases)")
+
+    for opd_key, R in (("opd10", 10.0), ("opd15", 15.0)):
+        print(f"\n{'='*88}\n===== conditioning on (1+delta_{R:g}) at the pair "
+              f"midpoint =====\n{'='*88}")
+        sub = P[opd_key][r3d < 10.0]
+        edges = np.quantile(sub, np.linspace(0, 1, N_SLICE + 1))
+        edges[0], edges[-1] = -np.inf, np.inf
+        print("slice edges (1+delta), pair-weighted sextiles at r3d<10: "
+              + " ".join(f"{e:.2f}" for e in edges[1:-1]))
+        S = cell_slice_moments(P, opd_key, edges)
+        m1, m2, g1, g2 = moments_from_sums(S)
+
+        # ── H1: per-slice Gaussianity, pair-weighted over cell groups ──
+        rp_c = (np.arange(int(RP_MAX / DRP)) + 0.5) * DRP
+        rpar_c = (np.arange(int(RPAR_MAX / DRPAR)) + 0.5) * DRPAR
+        R3 = np.hypot(rp_c[:, None], rpar_c[None, :])
+        groups = {"FoG (r3d<6)": R3 < 6,
+                  "transition (6-15)": (R3 >= 6) & (R3 < 15)}
+        # global per-cell moments = slice-summed sums
+        Sg = {k: S[k].sum(axis=2) for k in S}
+        m1g, m2g, g1g, g2g = moments_from_sums(
+            {k: v[:, :, None] for k, v in Sg.items()})
+        for gname, gmask in groups.items():
+            w_cell = np.where(gmask, Sg["n"], 0.0)
+
+            def wavg(x, w3=None):
+                w = w_cell[:, :, None] * (S["n"] / np.maximum(
+                    Sg["n"][:, :, None], 1)) if w3 is None else w3
+                good = np.isfinite(x) & (w > 0)
+                return (np.where(good, x * w, 0).sum(axis=(0, 1))
+                        / np.maximum(np.where(good, w, 0).sum(axis=(0, 1)), 1))
+            g1_s = wavg(np.abs(g1))
+            g2_s = wavg(g2)
+            gg1 = np.nansum(np.abs(g1g[:, :, 0]) * w_cell) / w_cell.sum()
+            gg2 = np.nansum(g2g[:, :, 0] * w_cell) / w_cell.sum()
+            print(f"\n  [{gname}]  global per-cell: <|g1|>={gg1:.2f} "
+                  f"<g2>={gg2:.2f}")
+            print("    slice:      " + " ".join(f"q{q+1:d}" .rjust(7)
+                                                for q in range(N_SLICE)))
+            print("    <|gamma1|>: " + " ".join(f"{x:7.2f}" for x in g1_s))
+            print("    <gamma2>:   " + " ".join(f"{x:7.2f}" for x in g2_s))
+
+            # mixture budget: kurtosis of slice-Gaussian mixture vs actual
+            with np.errstate(all="ignore"):
+                w3 = S["n"] / np.maximum(Sg["n"][:, :, None], 1)
+                mbar = np.nansum(w3 * m1, axis=2)
+                dm = m1 - mbar[:, :, None]
+                mu2 = np.nansum(w3 * (m2 + dm ** 2), axis=2)
+                mu3 = np.nansum(w3 * (dm ** 3 + 3 * dm * m2), axis=2)
+                mu4 = np.nansum(w3 * (dm ** 4 + 6 * dm ** 2 * m2
+                                      + 3 * m2 ** 2), axis=2)
+                g1_mix = mu3 / mu2 ** 1.5
+                g2_mix = mu4 / mu2 ** 2 - 3.0
+            f1 = np.nansum(g1_mix * w_cell) / w_cell.sum()
+            f2 = np.nansum(g2_mix * w_cell) / w_cell.sum()
+            print(f"    slice-Gaussian mixture reproduces: <g1>={f1:.2f} "
+                  f"<g2>={f2:.2f}  (vs actual "
+                  f"{np.nansum(g1g[:, :, 0]*w_cell)/w_cell.sum():.2f} / "
+                  f"{gg2:.2f})")
+
+        # ── M3: KL per representative FoG cell ─────────────────────────
+        print("\n  M3: KL(emp || model) per cell [nats]; "
+              "mixG/mixN = slice Gaussians / slice NIGs")
+        print(f"  {'rp':>5} {'rpar':>5} | {'npair':>8} | {'mixG':>8} "
+              f"{'mixN':>8} {'NIG':>8} {'Gauss':>8}")
+        v_edges = np.arange(-VMAX, VMAX + 1e-9, 15.0)
+        v_c = 0.5 * (v_edges[:-1] + v_edges[1:])
+        dv = 15.0
+        for (rp0, rpar0) in [(1.25, 1.25), (1.25, 3.75), (2.75, 2.75),
+                             (4.75, 1.25), (2.75, 7.75), (7.75, 3.75)]:
+            msk = ((np.abs(P["rp"] - rp0) < DRP / 2)
+                   & (np.abs(P["rpar"] - rpar0) < DRPAR / 2))
+            vv = P["dvz"][msk]
+            if len(vv) < 2000:
+                continue
+            h, _ = np.histogram(vv, bins=v_edges)
+            pn = h / (h.sum() * dv)
+            irp0, irpar0 = int(rp0 / DRP), int(rpar0 / DRPAR)
+            # mixtures over slices (Gaussian and NIG components)
+            q_mixg = np.zeros_like(v_c)
+            q_mixn = np.zeros_like(v_c)
+            for q in range(N_SLICE):
+                nq = S["n"][irp0, irpar0, q]
+                if nq < 30 or not np.isfinite(m2[irp0, irpar0, q]):
+                    continue
+                wq = nq / Sg["n"][irp0, irpar0]
+                mq, vq = m1[irp0, irpar0, q], m2[irp0, irpar0, q]
+                sq = np.sqrt(vq)
+                gau = (np.exp(-0.5 * ((v_c - mq) / sq) ** 2)
+                       / (sq * np.sqrt(2 * np.pi)))
+                q_mixg += wq * gau
+                comp = gh_on_grid(-0.5, mq, vq, g1[irp0, irpar0, q],
+                                  g2[irp0, irpar0, q], v_c)
+                q_mixn += wq * (comp if comp is not None
+                                and np.all(np.isfinite(comp)) else gau)
+            # cell-global moments -> NIG and Gaussian
+            mg, vg = m1g[irp0, irpar0, 0], m2g[irp0, irpar0, 0]
+            gg1c, gg2c = g1g[irp0, irpar0, 0], g2g[irp0, irpar0, 0]
+            q_nig = gh_on_grid(-0.5, mg, vg, gg1c, gg2c, v_c)
+            q_gau = (np.exp(-0.5 * ((v_c - mg) ** 2 / vg))
+                     / np.sqrt(2 * np.pi * vg))
+            kls = [kl(pn, qq, dv) if qq is not None else np.nan
+                   for qq in (q_mixg, q_mixn, q_nig, q_gau)]
+            print(f"  {rp0:5.2f} {rpar0:5.2f} | {int(len(vv)):8,} | "
+                  + " ".join(f"{x:8.4f}" for x in kls))
+
+        # ── M4: density-split streaming vs baselines ───────────────────
+        print("\n  M4: streaming with the density-split Gaussian mixture "
+              f"(R={R:g})")
+        xiR, xiS, moms, ns, meta = SVA.load_boxes(ABACUS_DIR, phases=PHASES)
+        xiS_avg = xiS.mean(0)
+        mom_avg = SVA.weighted_mean_moments(moms)
+        xi_real, mm = SVA.build_inputs(meta["r"], meta["s_edges"][-1],
+                                       xiR.mean(0), mom_avg, meta["r_xi"])
+        s_c = meta["s"]
+        keep = s_c <= 10.5
+        sk = s_c[keep]
+        edges_keep = meta["s_edges"][: keep.sum() + 1]
+        nig_pdf = NIGPDF(mm)
+
+        def binned(pdf):
+            return StreamingModel(xi_real, pdf, aH=meta["aH"], y_max=RPAR_MAX,
+                                  n_y=1200).multipoles_binned(edges_keep,
+                                                              ell_max=2)
+        mp = {"mixG": binned(MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf,
+                                        components="gauss")),
+              "mixN": binned(MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf,
+                                        components="nig")),
+              "NIG": binned(nig_pdf)}
+        emp_cache = (Path(ABACUS_DIR)
+                     / "empirical_pdf_hist_rp15_rpar40_ph000-001.npz")
+        if emp_cache.is_file():
+            z = np.load(emp_cache)
+            mp["emp"] = binned(EmpiricalPDF(z["H"], z["rp_c"], z["rpar_c"],
+                                            z["v_c"], 15.0))
+        for ell, mi in ((0, 0), (2, 1)):
+            print(f"    frac resid xi_{ell} [%]:  s = "
+                  + " ".join(f"{s:>6.2f}" for s in sk))
+            for t in mp:
+                fr = ((mp[t][ell] - xiS_avg[mi][: len(sk)])
+                      / xiS_avg[mi][: len(sk)] * 100)
+                print(f"      {t:4s} " + " ".join(f"{x:+6.1f}" for x in fr))
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--phase", type=int, default=None)
+    a = ap.parse_args()
+    if a.phase is not None:
+        build_phase(a.phase)
+    else:
+        analyse()
