@@ -55,11 +55,28 @@ ABACUS_DIR = "data/measurements/abacus_c000_z0p2_fine_M13p0"
 PHASES = [0, 1]
 LOGM_MIN = 13.0
 RP_MAX, RPAR_MAX, VMAX = 15.0, 40.0, 4500.0
-DRP = DRPAR = 0.5
 R_SMOOTH = (10.0, 15.0)
 N_GRID = 400
 N_SLICE = 6
 CHUNK = 20_000_000
+
+# conditioning-table grids: LOGARITHMIC at small separations (the moments are
+# steep there; +-7% bins resolve them), widening naturally at large r where
+# they vary slowly (fewer, better-populated cells -> less table noise). The
+# caches store raw per-pair values, so the binning is an analysis-time choice.
+RP_EDGES = np.concatenate([[0.0], np.geomspace(0.3, RP_MAX, 28)])
+RPAR_EDGES = np.concatenate([[0.0], np.geomspace(0.3, RPAR_MAX, 36)])
+
+
+def _centres(edges):
+    """Geometric centres for the log part; linear midpoint for the [0, e1) bin."""
+    c = np.sqrt(edges[:-1] * edges[1:])
+    c[0] = 0.5 * (edges[0] + edges[1])
+    return c
+
+
+RP_C = _centres(RP_EDGES)
+RPAR_C = _centres(RPAR_EDGES)
 
 
 # ── M1: per-phase pair cache with midpoint densities ─────────────────────
@@ -163,10 +180,12 @@ def load_pairs():
 
 def cell_slice_moments(P, opd_key, edges):
     """Per-(rp,rpar) cell, per density slice: counts and v-moment sums."""
-    n_rp = int(RP_MAX / DRP)
-    n_rpar = int(RPAR_MAX / DRPAR)
-    irp = np.minimum((P["rp"] / DRP).astype(np.int32), n_rp - 1)
-    irpar = np.minimum((P["rpar"] / DRPAR).astype(np.int32), n_rpar - 1)
+    n_rp = len(RP_C)
+    n_rpar = len(RPAR_C)
+    irp = np.clip(np.searchsorted(RP_EDGES, P["rp"]) - 1, 0, n_rp - 1
+                  ).astype(np.int32)
+    irpar = np.clip(np.searchsorted(RPAR_EDGES, P["rpar"]) - 1, 0, n_rpar - 1
+                    ).astype(np.int32)
     isl = np.clip(np.searchsorted(edges, P[opd_key]) - 1, 0, N_SLICE - 1)
     flat = (irp.astype(np.int64) * n_rpar + irpar) * N_SLICE + isl
     nbins = n_rp * n_rpar * N_SLICE
@@ -206,9 +225,7 @@ class MixturePDF(VelocityPDF):
     def __init__(self, S, m1, m2, g1, g2, fallback, components="gauss",
                  min_cell=500, min_slice=30):
         self.components = components
-        n_rp, n_rpar, _ = S["n"].shape
-        rp_c = (np.arange(n_rp) + 0.5) * DRP
-        rpar_c = (np.arange(n_rpar) + 0.5) * DRPAR
+        rp_c, rpar_c = RP_C, RPAR_C
         tot = S["n"].sum(axis=2)
         w = S["n"] / np.maximum(tot[:, :, None], 1.0)
         ok = (tot >= min_cell) & np.all(
@@ -291,9 +308,7 @@ def analyse():
         m1, m2, g1, g2 = moments_from_sums(S)
 
         # ── H1: per-slice Gaussianity, pair-weighted over cell groups ──
-        rp_c = (np.arange(int(RP_MAX / DRP)) + 0.5) * DRP
-        rpar_c = (np.arange(int(RPAR_MAX / DRPAR)) + 0.5) * DRPAR
-        R3 = np.hypot(rp_c[:, None], rpar_c[None, :])
+        R3 = np.hypot(RP_C[:, None], RPAR_C[None, :])
         groups = {"FoG (r3d<6)": R3 < 6,
                   "transition (6-15)": (R3 >= 6) & (R3 < 15)}
         # global per-cell moments = slice-summed sums
@@ -348,14 +363,20 @@ def analyse():
         dv = 15.0
         for (rp0, rpar0) in [(1.25, 1.25), (1.25, 3.75), (2.75, 2.75),
                              (4.75, 1.25), (2.75, 7.75), (7.75, 3.75)]:
-            msk = ((np.abs(P["rp"] - rp0) < DRP / 2)
-                   & (np.abs(P["rpar"] - rpar0) < DRPAR / 2))
+            irp0 = int(np.clip(np.searchsorted(RP_EDGES, rp0) - 1, 0,
+                               len(RP_C) - 1))
+            irpar0 = int(np.clip(np.searchsorted(RPAR_EDGES, rpar0) - 1, 0,
+                                 len(RPAR_C) - 1))
+            msk = ((P["rp"] >= RP_EDGES[irp0])
+                   & (P["rp"] < RP_EDGES[irp0 + 1])
+                   & (P["rpar"] >= RPAR_EDGES[irpar0])
+                   & (P["rpar"] < RPAR_EDGES[irpar0 + 1]))
             vv = P["dvz"][msk]
             if len(vv) < 2000:
                 continue
             h, _ = np.histogram(vv, bins=v_edges)
             pn = h / (h.sum() * dv)
-            irp0, irpar0 = int(rp0 / DRP), int(rpar0 / DRPAR)
+            rp0, rpar0 = RP_C[irp0], RPAR_C[irpar0]   # report true centres
             # mixtures over slices (Gaussian and NIG components)
             q_mixg = np.zeros_like(v_c)
             q_mixn = np.zeros_like(v_c)
@@ -430,7 +451,7 @@ STYLE_M4 = {"NIG mixture (6 density slices)": ("#2ca02c", "-", 2.4),
 
 def _m4_curves():
     """Compute (or load cached) M4 multipoles for the figure."""
-    cache = OUTDIR / "m4_plot_cache.npz"
+    cache = OUTDIR / "m4_plot_cache_loggrid.npz"   # keyed to the table grids
     if cache.is_file():
         z = np.load(cache, allow_pickle=True)
         return (z["sk"], z["meas"], z["err"],

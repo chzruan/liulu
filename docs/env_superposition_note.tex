@@ -378,28 +378,40 @@ lands between the Gaussian and NIG streaming models --- worse than global NIG
 everywhere. Upgrading each slice to a \emph{NIG component} at the slice's own
 four measured moments ($6\times4$ numbers per separation cell vs global NIG's
 $4$) inverts the verdict: per-cell KL against the empirical PDF improves on
-global NIG by $1.1$--$3\times$ in every FoG cell probed, and in the streaming
+global NIG in every FoG cell probed, and in the streaming
 integral ($R{=}10$, $\log_{10}M\ge13$, same-box comparison):
 \begin{center}
-\begin{tabular}{lcccccc}
+\begin{tabular}{lcccccccc}
 \toprule
-$\xi_2$ frac.\ resid.\ at $s\,[\Mpch]=$ & $1.1$ & $1.4$ & $1.8$ & $2.3$ & $6.2$ & $7.9$ \\
+$\xi_2$ frac.\ resid.\ at $s\,[\Mpch]=$ & $1.1$ & $1.4$ & $1.8$ & $2.3$ & $3.0$ & $3.8$ & $6.2$ & $7.9$ \\
 \midrule
-global NIG            & $+61\%$ & $+37\%$ & $+10\%$ & $+3\%$ & $-3\%$ & $+0.2\%$ \\
-density-split NIG mix & $+34\%$ & $+30\%$ & $+13\%$ & $+8\%$ & $-8\%$ & $-4\%$ \\
-empirical PDF (floor) & $+7\%$  & $+14\%$ & $+5\%$  & $+5\%$ & $-4\%$ & $-2\%$ \\
+global NIG            & $+61\%$ & $+37\%$ & $+10\%$ & $+3\%$ & $+1\%$ & $-1\%$ & $-3\%$ & $+0.2\%$ \\
+density-split NIG mix & $+37\%$ & $+20\%$ & $+5.5\%$ & $+2.3\%$ & $+2.6\%$ & $-0.9\%$ & $-9\%$ & $-4\%$ \\
+empirical PDF         & $+7\%$  & $+14\%$ & $+5\%$  & $+5\%$ & $+6\%$ & $+9\%$ & $-4\%$ & $-2\%$ \\
 \bottomrule
 \end{tabular}
 \end{center}
-The deepest-FoG quadrupole error is roughly \emph{halved}, and the
-\textbf{monopole is reproduced at the empirical-PDF level everywhere}
-($|\Delta\xi_0/\xi_0|\le1.3\%$ down to $s=1.1\Mpch$, vs NIG's $-3.8\%$) ---
-the density-split mixture fixes exactly the pair-weighting physics
-($\xi_0$ weighs $[1+\xi]\mathcal{P}$ directly). At $s=6$--$10\Mpch$ the
-semi-parametric tables are slightly \emph{noisier} than the already-at-floor
-global NIG, so the practical deployment is hybrid: mixture below
-$s\simeq3$--$4\Mpch$, NIG above. Fig.~\ref{fig:envsplit} shows the
+The deepest-bin quadrupole error is nearly halved, the mixture
+\textbf{matches the raw empirical PDF by $s\simeq1.8\Mpch$ and beats it over
+$s=2.3$--$3.8\Mpch$} (its analytic components are immune to the histogram's
+$v$-binning noise), and the \textbf{monopole is reproduced to
+$\le0.7\%$ everywhere} --- better than the empirical PDF, vs NIG's $-3.8\%$:
+the density split fixes exactly the pair-weighting physics ($\xi_0$ weighs
+$[1+\xi]\mathcal{P}$ directly). Only the innermost bin ($s\simeq1.1\Mpch$,
+where the label loses discriminating power) and the $s=6$--$10\Mpch$ range
+(residual $-9/-4\%$, table-smoothing of the slice weights where global NIG is
+already at the floor) fall short, so the practical deployment is hybrid:
+mixture below $s\simeq4\Mpch$, NIG above. Fig.~\ref{fig:envsplit} shows the
 comparison.
+
+\emph{Table resolution matters here exactly as everywhere else in this
+programme:} the conditioning tables must be \textbf{log-spaced in separation
+at small scales} (as the repo's $\xi(r)$/$\xi(s)$ measurement grids already
+are). Switching the $(r_\perp,r_\parallel)$ cells from linear
+$0.5\Mpch$ to $\pm7\%$ logarithmic bins --- an analysis-time choice, since
+the caches store raw pairs --- sharpened the steep small-$r$ components and
+improved the deep-FoG quadrupole from $+30/+13/+8\%$ to $+20/+5.5/+2.3\%$ at
+$s=1.4/1.8/2.3\Mpch$ at identical measurement cost.
 
 \begin{figure}[h]
 \centering
