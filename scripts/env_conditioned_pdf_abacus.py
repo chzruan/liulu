@@ -422,11 +422,131 @@ def analyse():
                 print(f"      {t:4s} " + " ".join(f"{x:+6.1f}" for x in fr))
 
 
+STYLE_M4 = {"NIG mixture (6 density slices)": ("#2ca02c", "-", 2.4),
+            "global NIG": ("#1f77b4", "--", 1.8),
+            "Gaussian mixture": ("#ff7f0e", ":", 1.8),
+            "empirical PDF": ("#737373", "-.", 1.6)}
+
+
+def _m4_curves():
+    """Compute (or load cached) M4 multipoles for the figure."""
+    cache = OUTDIR / "m4_plot_cache.npz"
+    if cache.is_file():
+        z = np.load(cache, allow_pickle=True)
+        return (z["sk"], z["meas"], z["err"],
+                {str(n): (z[f"mp0_{i}"], z[f"mp2_{i}"])
+                 for i, n in enumerate(z["names"])})
+    P = load_pairs()
+    r3d = np.hypot(P["rp"], P["rpar"])
+    sub = P["opd10"][r3d < 10.0]
+    edges = np.quantile(sub, np.linspace(0, 1, N_SLICE + 1))
+    edges[0], edges[-1] = -np.inf, np.inf
+    S = cell_slice_moments(P, "opd10", edges)
+    m1, m2, g1, g2 = moments_from_sums(S)
+
+    xiR, xiS, moms, ns, meta = SVA.load_boxes(ABACUS_DIR, phases=PHASES)
+    _, xiS_all, _, _, _ = SVA.load_boxes(ABACUS_DIR)   # 25-box scatter
+    xiS_avg = xiS.mean(0)
+    xiS_err = xiS_all.std(0, ddof=1) / np.sqrt(len(PHASES))
+    mom_avg = SVA.weighted_mean_moments(moms)
+    xi_real, mm = SVA.build_inputs(meta["r"], meta["s_edges"][-1],
+                                   xiR.mean(0), mom_avg, meta["r_xi"])
+    s_c = meta["s"]
+    keep = s_c <= 10.5
+    sk = s_c[keep]
+    edges_keep = meta["s_edges"][: keep.sum() + 1]
+    nig_pdf = NIGPDF(mm)
+
+    def binned(pdf):
+        return StreamingModel(xi_real, pdf, aH=meta["aH"], y_max=RPAR_MAX,
+                              n_y=1200).multipoles_binned(edges_keep, ell_max=2)
+    curves = {
+        "NIG mixture (6 density slices)": binned(
+            MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf, components="nig")),
+        "global NIG": binned(nig_pdf),
+        "Gaussian mixture": binned(
+            MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf,
+                       components="gauss")),
+    }
+    emp_cache = (Path(ABACUS_DIR)
+                 / "empirical_pdf_hist_rp15_rpar40_ph000-001.npz")
+    if emp_cache.is_file():
+        z = np.load(emp_cache)
+        curves["empirical PDF"] = binned(
+            EmpiricalPDF(z["H"], z["rp_c"], z["rpar_c"], z["v_c"], 15.0))
+    meas = np.stack([xiS_avg[0][: len(sk)], xiS_avg[1][: len(sk)]])
+    err = np.stack([xiS_err[0][: len(sk)], xiS_err[1][: len(sk)]])
+    names = list(curves)
+    np.savez(cache, sk=sk, meas=meas, err=err, names=np.array(names),
+             **{f"mp0_{i}": curves[n][0] for i, n in enumerate(names)},
+             **{f"mp2_{i}": curves[n][2] for i, n in enumerate(names)})
+    return sk, meas, err, {n: (curves[n][0], curves[n][2]) for n in names}
+
+
+def plot_m4(out="plots/env_split_streaming.pdf"):
+    """Figure: monopole/quadrupole, density-split mixtures vs baselines vs
+    the same-box measurement (R=10 conditioning; the M4 comparison)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    sk, measA, errA, curves = _m4_curves()
+    models = {n: (mp, *STYLE_M4[n]) for n, mp in curves.items()}
+
+    fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.2), sharex=True,
+                             gridspec_kw={"height_ratios": [2.1, 1]})
+    for col, (ell, mi) in enumerate(((0, 0), (2, 1))):
+        top, bot = axes[0, col], axes[1, col]
+        meas, err = measA[mi], errA[mi]
+        top.errorbar(sk, sk ** 2 * meas, yerr=sk ** 2 * err, fmt="o", ms=4.5,
+                     capsize=2, color="k", label="measured (2 boxes)",
+                     zorder=6)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            bot.fill_between(sk, -100 * err / np.abs(meas),
+                             100 * err / np.abs(meas), color="0.88", zorder=0)
+        bot.axhline(0, color="k", lw=0.6)
+        for name, (mp, c, ls, lw) in models.items():
+            pl = mp[0] if ell == 0 else mp[1]
+            top.plot(sk, sk ** 2 * pl, ls, color=c, lw=lw, label=name)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                bot.plot(sk, 100 * (pl - meas) / meas, ls, color=c, lw=lw)
+        top.set_xscale("log")
+        bot.set_xscale("log")
+        bot.set_xlim(1.02, 10.9)
+        bot.set_xticks([1.5, 2, 3, 5, 7, 10])
+        bot.set_xticklabels(["1.5", "2", "3", "5", "7", "10"])
+        bot.minorticks_off()
+        top.set_ylabel(rf"$s^2\,\xi_{{{ell}}}(s)$  $[(\mathrm{{Mpc}}/h)^2]$")
+        top.set_title(rf"$\ell={ell}$")
+        top.grid(alpha=0.15, lw=0.5)
+        bot.grid(alpha=0.15, lw=0.5)
+        bot.set_xlabel(r"$s$  $[\mathrm{Mpc}/h]$")
+        bot.set_ylabel(rf"$\Delta\xi_{{{ell}}}/\xi_{{{ell}}}$  [%]")
+        bot.set_ylim((-11, 11) if ell == 0 else (-80, 80))
+        if ell == 2:
+            bot.axvline(4.85, color="0.75", lw=0.8, ls=":")
+            bot.annotate("zero\ncrossing", xy=(4.85, -75), ha="center",
+                         va="bottom", fontsize=7.5, color="0.4")
+    axes[0, 0].legend(fontsize=8.5, loc="lower right")
+    fig.suptitle(r"Density-split streaming model, AbacusSummit c000 "
+                 r"$\log_{10}M\geq13$ ($z=0.2$): conditioning on "
+                 r"$1+\delta_{10}$ at the pair midpoint, 6 slices, "
+                 r"$y_{\max}=40\,\mathrm{Mpc}/h$", fontsize=11)
+    fig.tight_layout(rect=[0, 0, 1, 0.96])
+    Path("plots").mkdir(exist_ok=True)
+    fig.savefig(out, bbox_inches="tight")
+    print(f"Saved {out}")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--phase", type=int, default=None)
+    ap.add_argument("--plot", action="store_true",
+                    help="make the M4 multipole comparison figure (R=10)")
     a = ap.parse_args()
     if a.phase is not None:
         build_phase(a.phase)
+    elif a.plot:
+        plot_m4()
     else:
         analyse()
