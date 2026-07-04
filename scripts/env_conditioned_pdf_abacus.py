@@ -67,6 +67,10 @@ CHUNK = 20_000_000
 RP_EDGES = np.concatenate([[0.0], np.geomspace(0.3, RP_MAX, 28)])
 RPAR_EDGES = np.concatenate([[0.0], np.geomspace(0.3, RPAR_MAX, 36)])
 
+# fine log s-grid for the deep-FoG figure (production grid is +-13%; this is
+# +-7%, matching the conditioning tables, and extends to s=0.8)
+S_EDGES_FINE = np.geomspace(0.8, 11.0, 20)
+
 
 def _centres(edges):
     """Geometric centres for the log part; linear midpoint for the [0, e1) bin."""
@@ -489,7 +493,9 @@ def _m4_curves():
     present, else the midpoint 1+delta_10."""
     P = load_pairs()
     tag = "mem5max" if "mem5i" in P else "mid10"
-    cache = OUTDIR / f"m4_plot_cache_{tag}_loggrid.npz"
+    fine = _load_fine_multipoles()
+    grid = "sfine" if fine is not None else "prod"
+    cache = OUTDIR / f"m4_plot_cache_{tag}_{grid}_loggrid.npz"
     if cache.is_file():
         z = np.load(cache, allow_pickle=True)
         return (z["sk"], z["meas"], z["err"], str(z["tag"]),
@@ -504,16 +510,23 @@ def _m4_curves():
     m1, m2, g1, g2 = moments_from_sums(S)
 
     xiR, xiS, moms, ns, meta = SVA.load_boxes(ABACUS_DIR, phases=PHASES)
-    _, xiS_all, _, _, _ = SVA.load_boxes(ABACUS_DIR)   # 25-box scatter
-    xiS_avg = xiS.mean(0)
-    xiS_err = xiS_all.std(0, ddof=1) / np.sqrt(len(PHASES))
     mom_avg = SVA.weighted_mean_moments(moms)
     xi_real, mm = SVA.build_inputs(meta["r"], meta["s_edges"][-1],
                                    xiR.mean(0), mom_avg, meta["r_xi"])
-    s_c = meta["s"]
-    keep = s_c <= 10.5
-    sk = s_c[keep]
-    edges_keep = meta["s_edges"][: keep.sum() + 1]
+    if fine is not None:
+        sk, meas_f, err_f, edges_keep = fine
+        meas = np.stack([meas_f[0], meas_f[1]])
+        err = np.stack([err_f[0], err_f[1]])
+    else:
+        _, xiS_all, _, _, _ = SVA.load_boxes(ABACUS_DIR)  # 25-box scatter
+        xiS_avg = xiS.mean(0)
+        xiS_err = xiS_all.std(0, ddof=1) / np.sqrt(len(PHASES))
+        s_c = meta["s"]
+        keep = s_c <= 10.5
+        sk = s_c[keep]
+        edges_keep = meta["s_edges"][: keep.sum() + 1]
+        meas = np.stack([xiS_avg[0][: len(sk)], xiS_avg[1][: len(sk)]])
+        err = np.stack([xiS_err[0][: len(sk)], xiS_err[1][: len(sk)]])
     nig_pdf = NIGPDF(mm)
 
     def binned(pdf):
@@ -533,14 +546,49 @@ def _m4_curves():
         z = np.load(emp_cache)
         curves["empirical PDF"] = binned(
             EmpiricalPDF(z["H"], z["rp_c"], z["rpar_c"], z["v_c"], 15.0))
-    meas = np.stack([xiS_avg[0][: len(sk)], xiS_avg[1][: len(sk)]])
-    err = np.stack([xiS_err[0][: len(sk)], xiS_err[1][: len(sk)]])
     names = list(curves)
     np.savez(cache, sk=sk, meas=meas, err=err, names=np.array(names), tag=tag,
              **{f"mp0_{i}": curves[n][0] for i, n in enumerate(names)},
              **{f"mp2_{i}": curves[n][2] for i, n in enumerate(names)})
     return (sk, meas, err, tag,
             {n: (curves[n][0], curves[n][2]) for n in names})
+
+
+def measure_fine_multipoles():
+    """Redshift-space multipoles of the SAME boxes on the fine log s-grid
+    (for the deep-FoG figure; the production grid's +-13% bins are coarse
+    there). Cheap: one catalogue load + one pycorr smu call per phase."""
+    from pycorr import TwoPointCorrelationFunction
+    mu_edges = np.linspace(-1.0, 1.0, 201)
+    for ph in PHASES:
+        cache = OUTDIR / f"xiS_sfine_ph{ph:03d}.npz"
+        if cache.is_file():
+            print(f"ph{ph:03d}: fine multipoles cached", flush=True)
+            continue
+        t0 = time.time()
+        pos, vel, m_sel, box, z, Om0, H0 = MA.load_halos_min(ph, LOGM_MIN)
+        aH = MA.cosmo_aH(z, Om0, H0)
+        p = pos.copy()
+        p[:, 2] = np.mod(pos[:, 2] + vel[:, 2] / aH, box)
+        res = TwoPointCorrelationFunction(
+            mode="smu", edges=(S_EDGES_FINE, mu_edges), boxsize=box, los="z",
+            position_type="xyz", data_positions1=MA.xyz(p))
+        _, poles = res(ells=(0, 2), return_sep=True)
+        np.savez(cache, xiS=np.asarray(poles, float), s_edges=S_EDGES_FINE,
+                 s_c=MA.geo_centres(S_EDGES_FINE), aH=aH, n=len(p))
+        print(f"ph{ph:03d}: fine multipoles measured "
+              f"({time.time()-t0:.0f}s)", flush=True)
+
+
+def _load_fine_multipoles():
+    """(sk, meas[2,n], err[2,n], edges) from the fine-grid caches, or None."""
+    paths = [OUTDIR / f"xiS_sfine_ph{ph:03d}.npz" for ph in PHASES]
+    if not all(p.is_file() for p in paths):
+        return None
+    xiS = np.stack([np.load(p)["xiS"] for p in paths])
+    z0 = np.load(paths[0])
+    err = xiS.std(0, ddof=1) / np.sqrt(len(paths))
+    return z0["s_c"], xiS.mean(0), err, z0["s_edges"]
 
 
 def _streaming_setup():
@@ -682,9 +730,11 @@ def plot_m4(out="plots/env_split_streaming.pdf"):
                 bot.plot(sk, 100 * (pl - meas) / meas, ls, color=c, lw=lw)
         top.set_xscale("log")
         bot.set_xscale("log")
-        bot.set_xlim(1.02, 10.9)
-        bot.set_xticks([1.5, 2, 3, 5, 7, 10])
-        bot.set_xticklabels(["1.5", "2", "3", "5", "7", "10"])
+        bot.set_xlim(sk.min() * 0.94, sk.max() * 1.06)
+        ticks = [t for t in (0.8, 1, 1.5, 2, 3, 5, 7, 10)
+                 if sk.min() * 0.94 <= t <= sk.max() * 1.06]
+        bot.set_xticks(ticks)
+        bot.set_xticklabels([f"{t:g}" for t in ticks])
         bot.minorticks_off()
         top.set_ylabel(rf"$s^2\,\xi_{{{ell}}}(s)$  $[(\mathrm{{Mpc}}/h)^2]$")
         top.set_title(rf"$\ell={ell}$")
@@ -714,9 +764,13 @@ if __name__ == "__main__":
                     help="make the M4 multipole comparison figure (R=10)")
     ap.add_argument("--m5", action="store_true",
                     help="conditioning-variable sweep (needs v2 pair caches)")
+    ap.add_argument("--measure_fine", action="store_true",
+                    help="measure the fine log s-grid multipoles for --plot")
     a = ap.parse_args()
     if a.phase is not None:
         build_phase(a.phase)
+    elif a.measure_fine:
+        measure_fine_multipoles()
     elif a.plot:
         plot_m4()
     elif a.m5:
