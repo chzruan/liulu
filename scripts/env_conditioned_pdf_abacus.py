@@ -67,9 +67,10 @@ CHUNK = 20_000_000
 RP_EDGES = np.concatenate([[0.0], np.geomspace(0.3, RP_MAX, 28)])
 RPAR_EDGES = np.concatenate([[0.0], np.geomspace(0.3, RPAR_MAX, 36)])
 
-# fine log s-grid for the deep-FoG figure (production grid is +-13%; this is
-# +-7%, matching the conditioning tables, and extends to s=0.8)
-S_EDGES_FINE = np.geomspace(0.8, 11.0, 20)
+# fine log s-grid for the deep-FoG figure (production grid is +-13%): +-3.5%
+# bins down to s=0.8 -- the 2 x (2 Gpc/h)^3 volume keeps per-bin errors at the
+# per-mille-to-percent level even this fine
+S_EDGES_FINE = np.geomspace(0.8, 11.0, 39)
 
 
 def _centres(edges):
@@ -494,7 +495,7 @@ def _m4_curves():
     P = load_pairs()
     tag = "mem5max" if "mem5i" in P else "mid10"
     fine = _load_fine_multipoles()
-    grid = "sfine" if fine is not None else "prod"
+    grid = (f"sfine{len(S_EDGES_FINE) - 1}" if fine is not None else "prod")
     cache = OUTDIR / f"m4_plot_cache_{tag}_{grid}_loggrid.npz"
     if cache.is_file():
         z = np.load(cache, allow_pickle=True)
@@ -560,8 +561,9 @@ def measure_fine_multipoles():
     there). Cheap: one catalogue load + one pycorr smu call per phase."""
     from pycorr import TwoPointCorrelationFunction
     mu_edges = np.linspace(-1.0, 1.0, 201)
+    nb = len(S_EDGES_FINE) - 1
     for ph in PHASES:
-        cache = OUTDIR / f"xiS_sfine_ph{ph:03d}.npz"
+        cache = OUTDIR / f"xiS_sfine{nb}_ph{ph:03d}.npz"
         if cache.is_file():
             print(f"ph{ph:03d}: fine multipoles cached", flush=True)
             continue
@@ -582,7 +584,8 @@ def measure_fine_multipoles():
 
 def _load_fine_multipoles():
     """(sk, meas[2,n], err[2,n], edges) from the fine-grid caches, or None."""
-    paths = [OUTDIR / f"xiS_sfine_ph{ph:03d}.npz" for ph in PHASES]
+    nb = len(S_EDGES_FINE) - 1
+    paths = [OUTDIR / f"xiS_sfine{nb}_ph{ph:03d}.npz" for ph in PHASES]
     if not all(p.is_file() for p in paths):
         return None
     xiS = np.stack([np.load(p)["xiS"] for p in paths])
@@ -716,8 +719,8 @@ def plot_m4(out="plots/env_split_streaming.pdf"):
     for col, (ell, mi) in enumerate(((0, 0), (2, 1))):
         top, bot = axes[0, col], axes[1, col]
         meas, err = measA[mi], errA[mi]
-        top.errorbar(sk, sk ** 2 * meas, yerr=sk ** 2 * err, fmt="o", ms=4.5,
-                     capsize=2, color="k", label="measured (2 boxes)",
+        top.errorbar(sk, sk ** 2 * meas, yerr=sk ** 2 * err, fmt="o", ms=3.2,
+                     capsize=1.5, color="k", label="measured (2 boxes)",
                      zorder=6)
         with np.errstate(invalid="ignore", divide="ignore"):
             bot.fill_between(sk, -100 * err / np.abs(meas),
