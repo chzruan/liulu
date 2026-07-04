@@ -55,8 +55,8 @@ ABACUS_DIR = "data/measurements/abacus_c000_z0p2_fine_M13p0"
 PHASES = [0, 1]
 LOGM_MIN = 13.0
 RP_MAX, RPAR_MAX, VMAX = 15.0, 40.0, 4500.0
-R_SMOOTH = (10.0, 15.0)
-N_GRID = 400
+# smoothing radius -> FFT grid size (cells must stay well below R)
+R_FIELDS = {3.0: 800, 5.0: 800, 10.0: 400, 15.0: 400}
 N_SLICE = 6
 CHUNK = 20_000_000
 
@@ -96,8 +96,10 @@ def tophat_smooth(counts, box, R):
 
 
 def build_phase(ph):
+    """v2 cache: midpoint (1+delta_R) for R in R_FIELDS, plus per-member
+    (1+delta_R) at R=5,10 (for max/mean-member conditioning labels, M5)."""
     OUTDIR.mkdir(parents=True, exist_ok=True)
-    cache = OUTDIR / f"pairs_ph{ph:03d}.npz"
+    cache = OUTDIR / f"pairs_ph{ph:03d}_v2.npz"
     if cache.is_file():
         print(f"ph{ph:03d}: cached", flush=True)
         return
@@ -120,26 +122,40 @@ def build_phase(ph):
     print(f"ph{ph:03d}: {n_all:,} density tracers (nbar={nbar_tr:.2e}), "
           f"{len(pos):,} sample haloes ({time.time()-t0:.0f}s)", flush=True)
 
-    # gridded counts (NGP; cells 5 Mpc/h << R) -> smoothed (1+delta) fields
+    # gridded counts (NGP) -> smoothed (1+delta) field per R, cells << R
     t1 = time.time()
-    cell = box / N_GRID
-    idx = np.floor(pos_all / cell).astype(np.int64) % N_GRID
-    flat = (idx[:, 0] * N_GRID + idx[:, 1]) * N_GRID + idx[:, 2]
-    counts = np.bincount(flat, minlength=N_GRID ** 3).reshape(
-        N_GRID, N_GRID, N_GRID).astype(np.float32)
-    del idx, flat, pos_all
-    mean_c = n_all / N_GRID ** 3
-    fields = {R: (tophat_smooth(counts, box, R) / mean_c).astype(np.float32)
-              for R in R_SMOOTH}
-    del counts
-    print(f"ph{ph:03d}: density fields built ({time.time()-t1:.0f}s)", flush=True)
+    fields = {}
+    for ngrid in sorted(set(R_FIELDS.values()), reverse=True):
+        cellsz = box / ngrid
+        idx = np.floor(pos_all / cellsz).astype(np.int64) % ngrid
+        flat = (idx[:, 0] * ngrid + idx[:, 1]) * ngrid + idx[:, 2]
+        counts = np.bincount(flat, minlength=ngrid ** 3).reshape(
+            ngrid, ngrid, ngrid).astype(np.float32)
+        del idx, flat
+        mean_c = n_all / ngrid ** 3
+        for R, ng in R_FIELDS.items():
+            if ng == ngrid:
+                fields[R] = (tophat_smooth(counts, box, R)
+                             / mean_c).astype(np.float32)
+        del counts
+    del pos_all
+    print(f"ph{ph:03d}: density fields built "
+          f"(R={sorted(R_FIELDS)}, {time.time()-t1:.0f}s)", flush=True)
 
-    # pair enumeration + midpoint density lookup
+    def lookup(field, R, xyz):
+        ngrid = R_FIELDS[R]
+        gi = np.floor(xyz / (box / ngrid)).astype(np.int64) % ngrid
+        return field[gi[:, 0], gi[:, 1], gi[:, 2]].astype(np.float64)
+
+    # pair enumeration + label lookups
     t2 = time.time()
     tree = cKDTree(pos, boxsize=box)
     pairs = tree.query_pairs(float(np.hypot(RP_MAX, RPAR_MAX)),
                              output_type="ndarray")
-    out = {k: [] for k in ("rp", "rpar", "dvz", "opd10", "opd15")}
+    keys = (["rp", "rpar", "dvz"]
+            + [f"mid{R:g}" for R in R_FIELDS]
+            + [f"mem{R:g}{ab}" for R in (5.0, 10.0) for ab in "ij"])
+    out = {k: [] for k in keys}
     kept = 0
     for k0 in range(0, len(pairs), CHUNK):
         pi = pairs[k0:k0 + CHUNK]
@@ -150,16 +166,23 @@ def build_phase(ph):
         dz = d[:, 2]
         dvz = (vel[i, 2] - vel[j, 2]) * np.sign(dz)
         m = (rp < RP_MAX) & (np.abs(dz) < RPAR_MAX) & (np.abs(dvz) < VMAX)
-        mid = np.mod(pos[i[m]] - 0.5 * d[m], box)
-        gi = np.floor(mid / cell).astype(np.int64) % N_GRID
-        halfd = 0.5 * np.linalg.norm(d[m], axis=1)
+        im, jm, dm = i[m], j[m], d[m]
+        mid = np.mod(pos[im] - 0.5 * dm, box)
+        dist = np.linalg.norm(dm, axis=1)
         out["rp"].append(rp[m].astype(np.float32))
         out["rpar"].append(np.abs(dz)[m].astype(np.float32))
         out["dvz"].append(dvz[m].astype(np.float32))
-        for R, key in zip(R_SMOOTH, ("opd10", "opd15")):
-            opd = fields[R][gi[:, 0], gi[:, 1], gi[:, 2]].astype(np.float64)
-            self_term = 2.0 * (halfd < R) / (nbar_tr * 4.0 / 3.0 * np.pi * R ** 3)
-            out[key].append(np.maximum(opd - self_term, 0.0).astype(np.float32))
+        for R in R_FIELDS:
+            v_r = 1.0 / (nbar_tr * 4.0 / 3.0 * np.pi * R ** 3)
+            opd = lookup(fields[R], R, mid) - 2.0 * (0.5 * dist < R) * v_r
+            out[f"mid{R:g}"].append(np.maximum(opd, 0.0).astype(np.float32))
+        for R in (5.0, 10.0):
+            v_r = 1.0 / (nbar_tr * 4.0 / 3.0 * np.pi * R ** 3)
+            self_mem = (1.0 + (dist < R)) * v_r    # the halo itself + partner
+            for ab, hh in (("i", im), ("j", jm)):
+                opd = lookup(fields[R], R, pos[hh]) - self_mem
+                out[f"mem{R:g}{ab}"].append(
+                    np.maximum(opd, 0.0).astype(np.float32))
         kept += int(m.sum())
     print(f"ph{ph:03d}: {len(pairs):,} pairs, {kept:,} kept "
           f"({time.time()-t2:.0f}s)", flush=True)
@@ -170,31 +193,42 @@ def build_phase(ph):
 # ── analysis helpers ─────────────────────────────────────────────────────
 
 def load_pairs():
-    arr = {k: [] for k in ("rp", "rpar", "dvz", "opd10", "opd15")}
+    """Load cached per-pair arrays; prefers the v2 caches (M5 labels)."""
+    arr = None
     for ph in PHASES:
-        z = np.load(OUTDIR / f"pairs_ph{ph:03d}.npz")
+        p2 = OUTDIR / f"pairs_ph{ph:03d}_v2.npz"
+        z = np.load(p2 if p2.is_file() else OUTDIR / f"pairs_ph{ph:03d}.npz")
+        cols = [k for k in z.files if np.ndim(z[k]) == 1 and z[k].size > 1000]
+        if arr is None:
+            arr = {k: [] for k in cols}
         for k in arr:
             arr[k].append(z[k])
-    return {k: np.concatenate(v) for k, v in arr.items()}
+    P = {k: np.concatenate(v) for k, v in arr.items()}
+    if "mid10" in P:                      # aliases for the v1 analysis paths
+        P["opd10"], P["opd15"] = P["mid10"], P["mid15"]
+    return P
 
 
-def cell_slice_moments(P, opd_key, edges):
-    """Per-(rp,rpar) cell, per density slice: counts and v-moment sums."""
+def cell_slice_moments(P, label, edges):
+    """Per-(rp,rpar) cell, per label slice: counts and v-moment sums.
+    `label` is a column name or a per-pair values array."""
+    vals = P[label] if isinstance(label, str) else label
+    n_sl = len(edges) - 1
     n_rp = len(RP_C)
     n_rpar = len(RPAR_C)
     irp = np.clip(np.searchsorted(RP_EDGES, P["rp"]) - 1, 0, n_rp - 1
                   ).astype(np.int32)
     irpar = np.clip(np.searchsorted(RPAR_EDGES, P["rpar"]) - 1, 0, n_rpar - 1
                     ).astype(np.int32)
-    isl = np.clip(np.searchsorted(edges, P[opd_key]) - 1, 0, N_SLICE - 1)
-    flat = (irp.astype(np.int64) * n_rpar + irpar) * N_SLICE + isl
-    nbins = n_rp * n_rpar * N_SLICE
+    isl = np.clip(np.searchsorted(edges, vals) - 1, 0, n_sl - 1)
+    flat = (irp.astype(np.int64) * n_rpar + irpar) * n_sl + isl
+    nbins = n_rp * n_rpar * n_sl
     v = P["dvz"].astype(np.float64)
     sums = {}
     sums["n"] = np.bincount(flat, minlength=nbins).astype(np.float64)
     for p in (1, 2, 3, 4):
         sums[p] = np.bincount(flat, weights=v ** p, minlength=nbins)
-    shape = (n_rp, n_rpar, N_SLICE)
+    shape = (n_rp, n_rpar, n_sl)
     return {k: a.reshape(shape) for k, a in sums.items()}
 
 
@@ -241,7 +275,7 @@ class MixturePDF(VelocityPDF):
             return np.concatenate([a[:, :1], a], axis=1)
         kw = dict(method="linear", bounds_error=False, fill_value=np.nan)
         self._interp = []
-        for q in range(N_SLICE):
+        for q in range(S["n"].shape[2]):
             m1q = np.where(np.isfinite(m1[:, :, q]), m1[:, :, q], 0.0)
             m2q = np.where(np.isfinite(m2[:, :, q]) & (m2[:, :, q] > 0),
                            m2[:, :, q], 1.0)
@@ -450,19 +484,23 @@ STYLE_M4 = {"NIG mixture (6 density slices)": ("#2ca02c", "-", 2.4),
 
 
 def _m4_curves():
-    """Compute (or load cached) M4 multipoles for the figure."""
-    cache = OUTDIR / "m4_plot_cache_loggrid.npz"   # keyed to the table grids
+    """Compute (or load cached) M4 multipoles for the figure. Conditions on
+    the M5-winning label (max-member 1+delta_5) when the v2 caches are
+    present, else the midpoint 1+delta_10."""
+    P = load_pairs()
+    tag = "mem5max" if "mem5i" in P else "mid10"
+    cache = OUTDIR / f"m4_plot_cache_{tag}_loggrid.npz"
     if cache.is_file():
         z = np.load(cache, allow_pickle=True)
-        return (z["sk"], z["meas"], z["err"],
+        return (z["sk"], z["meas"], z["err"], str(z["tag"]),
                 {str(n): (z[f"mp0_{i}"], z[f"mp2_{i}"])
                  for i, n in enumerate(z["names"])})
-    P = load_pairs()
     r3d = np.hypot(P["rp"], P["rpar"])
-    sub = P["opd10"][r3d < 10.0]
-    edges = np.quantile(sub, np.linspace(0, 1, N_SLICE + 1))
+    vals = (np.maximum(P["mem5i"], P["mem5j"]) if tag == "mem5max"
+            else P["opd10"])
+    edges = np.quantile(vals[r3d < 10.0], np.linspace(0, 1, N_SLICE + 1))
     edges[0], edges[-1] = -np.inf, np.inf
-    S = cell_slice_moments(P, "opd10", edges)
+    S = cell_slice_moments(P, vals, edges)
     m1, m2, g1, g2 = moments_from_sums(S)
 
     xiR, xiS, moms, ns, meta = SVA.load_boxes(ABACUS_DIR, phases=PHASES)
@@ -498,20 +536,131 @@ def _m4_curves():
     meas = np.stack([xiS_avg[0][: len(sk)], xiS_avg[1][: len(sk)]])
     err = np.stack([xiS_err[0][: len(sk)], xiS_err[1][: len(sk)]])
     names = list(curves)
-    np.savez(cache, sk=sk, meas=meas, err=err, names=np.array(names),
+    np.savez(cache, sk=sk, meas=meas, err=err, names=np.array(names), tag=tag,
              **{f"mp0_{i}": curves[n][0] for i, n in enumerate(names)},
              **{f"mp2_{i}": curves[n][2] for i, n in enumerate(names)})
-    return sk, meas, err, {n: (curves[n][0], curves[n][2]) for n in names}
+    return (sk, meas, err, tag,
+            {n: (curves[n][0], curves[n][2]) for n in names})
+
+
+def _streaming_setup():
+    xiR, xiS, moms, ns, meta = SVA.load_boxes(ABACUS_DIR, phases=PHASES)
+    xiS_avg = xiS.mean(0)
+    mom_avg = SVA.weighted_mean_moments(moms)
+    xi_real, mm = SVA.build_inputs(meta["r"], meta["s_edges"][-1],
+                                   xiR.mean(0), mom_avg, meta["r_xi"])
+    s_c = meta["s"]
+    keep = s_c <= 10.5
+    return dict(xi_real=xi_real, mm=mm, aH=meta["aH"], sk=s_c[keep],
+                edges_keep=meta["s_edges"][: keep.sum() + 1],
+                meas0=xiS_avg[0][: keep.sum()], meas2=xiS_avg[1][: keep.sum()])
+
+
+def m5():
+    """Conditioning-variable sweep: rank candidate pair-environment labels by
+    the residual within-slice kurtosis over FoG cells, then run the
+    density-split NIG-mixture streaming model for the leading candidates."""
+    P = load_pairs()
+    if "mid3" not in P:
+        raise SystemExit("v2 pair caches required -- rerun --phase builds")
+    r3d = np.hypot(P["rp"], P["rpar"])
+    labels = {
+        "mid3": P["mid3"], "mid5": P["mid5"],
+        "mid10": P["mid10"], "mid15": P["mid15"],
+        "mem5max": np.maximum(P["mem5i"], P["mem5j"]),
+        "mem5mean": 0.5 * (P["mem5i"] + P["mem5j"]),
+        "mem10max": np.maximum(P["mem10i"], P["mem10j"]),
+        "mem10mean": 0.5 * (P["mem10i"] + P["mem10j"]),
+    }
+    R3 = np.hypot(RP_C[:, None], RPAR_C[None, :])
+    gmask = R3 < 6
+
+    def sextile_edges(vals, n_slice=N_SLICE):
+        e = np.quantile(vals[r3d < 10.0], np.linspace(0, 1, n_slice + 1))
+        e[0], e[-1] = -np.inf, np.inf
+        return e
+
+    def rank_metrics(S):
+        m1, m2, g1, g2 = moments_from_sums(S)
+        tot = S["n"].sum(axis=2)
+        w_cell = np.where(gmask, tot, 0.0)
+        w3 = S["n"] / np.maximum(tot[:, :, None], 1)
+        wfull = w_cell[:, :, None] * w3
+        good = np.isfinite(g2) & (wfull > 0)
+        res_g2 = (np.where(good, g2 * wfull, 0).sum()
+                  / np.where(good, wfull, 0).sum())
+        good1 = np.isfinite(g1) & (wfull > 0)
+        res_g1 = (np.where(good1, np.abs(g1) * wfull, 0).sum()
+                  / np.where(good1, wfull, 0).sum())
+        # kurtosis of the slice-Gaussian mixture (across-slice part)
+        with np.errstate(all="ignore"):
+            mbar = np.nansum(w3 * m1, axis=2)
+            dm = m1 - mbar[:, :, None]
+            mu2 = np.nansum(w3 * (m2 + dm ** 2), axis=2)
+            mu4 = np.nansum(w3 * (dm ** 4 + 6 * dm ** 2 * m2
+                                  + 3 * m2 ** 2), axis=2)
+            g2_mix = mu4 / mu2 ** 2 - 3.0
+        f_mix = np.nansum(g2_mix * w_cell) / w_cell.sum()
+        return res_g1, res_g2, f_mix
+
+    print(f"{len(P['rp']):,} pairs | ranking over FoG cells (r3d<6), "
+          f"{N_SLICE} pair-weighted sextiles per label")
+    print(f"{'label':>10} | {'resid <|g1|>':>12} {'resid <g2>':>11} "
+          f"{'mix-explained g2':>16}")
+    S_cache = {}
+    scores = {}
+    for name, vals in labels.items():
+        S = cell_slice_moments(P, vals, sextile_edges(vals))
+        S_cache[name] = (S, vals)
+        r1, r2, fm = rank_metrics(S)
+        scores[name] = r2
+        print(f"{name:>10} | {r1:12.2f} {r2:11.2f} {fm:16.2f}")
+    order = sorted(scores, key=scores.get)
+    print("ranking (lower residual <g2> = better): " + " > ".join(order))
+
+    # ── streaming test: baseline + top candidates (+ winner at 12 slices) ─
+    st = _streaming_setup()
+    nig_pdf = NIGPDF(st["mm"])
+
+    def binned(pdf):
+        return StreamingModel(st["xi_real"], pdf, aH=st["aH"],
+                              y_max=RPAR_MAX,
+                              n_y=1200).multipoles_binned(st["edges_keep"],
+                                                          ell_max=2)
+    cands = list(dict.fromkeys(["mid10"] + order[:2]))
+    runs = {}
+    for name in cands:
+        S, vals = S_cache[name]
+        m1, m2, g1, g2 = moments_from_sums(S)
+        runs[f"{name} x{S['n'].shape[2]}"] = binned(
+            MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf, components="nig"))
+    # winner with 12 slices
+    wname = order[0]
+    vals = labels[wname]
+    S12 = cell_slice_moments(P, vals, sextile_edges(vals, 12))
+    m1, m2, g1, g2 = moments_from_sums(S12)
+    runs[f"{wname} x12"] = binned(
+        MixturePDF(S12, m1, m2, g1, g2, fallback=nig_pdf, components="nig"))
+    runs["global NIG"] = binned(nig_pdf)
+
+    for ell, meas in ((0, st["meas0"]), (2, st["meas2"])):
+        print(f"\nfrac resid xi_{ell} [%]:  s = "
+              + " ".join(f"{s:>6.2f}" for s in st["sk"]))
+        for name, mp in runs.items():
+            fr = (mp[ell] - meas) / meas * 100
+            print(f"  {name:>14s} " + " ".join(f"{x:+6.1f}" for x in fr))
 
 
 def plot_m4(out="plots/env_split_streaming.pdf"):
     """Figure: monopole/quadrupole, density-split mixtures vs baselines vs
-    the same-box measurement (R=10 conditioning; the M4 comparison)."""
+    the same-box measurement (M4 comparison, M5-winning label)."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    sk, measA, errA, curves = _m4_curves()
+    sk, measA, errA, tag, curves = _m4_curves()
+    cond = (r"$\max_{\rm member}(1+\delta_5)$" if tag == "mem5max"
+            else r"$1+\delta_{10}$ at the pair midpoint")
     models = {n: (mp, *STYLE_M4[n]) for n, mp in curves.items()}
 
     fig, axes = plt.subplots(2, 2, figsize=(11.5, 7.2), sharex=True,
@@ -550,9 +699,8 @@ def plot_m4(out="plots/env_split_streaming.pdf"):
                          va="bottom", fontsize=7.5, color="0.4")
     axes[0, 0].legend(fontsize=8.5, loc="lower right")
     fig.suptitle(r"Density-split streaming model, AbacusSummit c000 "
-                 r"$\log_{10}M\geq13$ ($z=0.2$): conditioning on "
-                 r"$1+\delta_{10}$ at the pair midpoint, 6 slices, "
-                 r"$y_{\max}=40\,\mathrm{Mpc}/h$", fontsize=11)
+                 r"$\log_{10}M\geq13$ ($z=0.2$): conditioning on " + cond
+                 + r", 6 slices, $y_{\max}=40\,\mathrm{Mpc}/h$", fontsize=11)
     fig.tight_layout(rect=[0, 0, 1, 0.96])
     Path("plots").mkdir(exist_ok=True)
     fig.savefig(out, bbox_inches="tight")
@@ -564,10 +712,14 @@ if __name__ == "__main__":
     ap.add_argument("--phase", type=int, default=None)
     ap.add_argument("--plot", action="store_true",
                     help="make the M4 multipole comparison figure (R=10)")
+    ap.add_argument("--m5", action="store_true",
+                    help="conditioning-variable sweep (needs v2 pair caches)")
     a = ap.parse_args()
     if a.phase is not None:
         build_phase(a.phase)
     elif a.plot:
         plot_m4()
+    elif a.m5:
+        m5()
     else:
         analyse()
