@@ -52,7 +52,7 @@ from liulu.physics.velocity_pdf import (NIGPDF, SkewTPDF,
 
 OUTDIR = Path("data/measurements/abacus_envpdf")
 ABACUS_DIR = "data/measurements/abacus_c000_z0p2_fine_M13p0"
-PHASES = [0, 1]
+PHASES = list(range(10))
 LOGM_MIN = 13.0
 RP_MAX, RPAR_MAX, VMAX = 15.0, 40.0, 4500.0
 # smoothing radius -> FFT grid size (cells must stay well below R)
@@ -82,6 +82,16 @@ def _centres(edges):
 
 RP_C = _centres(RP_EDGES)
 RPAR_C = _centres(RPAR_EDGES)
+
+
+def _phase_tag(phases):
+    return "-".join(f"{p:03d}" for p in phases)
+
+
+def _emp_cache_path():
+    """Empirical-PDF histogram cache for the current PHASES (additive over
+    phases; see scripts/empirical_pdf_abacus.py for the naming convention)."""
+    return Path(ABACUS_DIR) / f"empirical_pdf_hist_rp15_rpar40_ph{_phase_tag(PHASES)}.npz"
 
 
 # ── M1: per-phase pair cache with midpoint densities ─────────────────────
@@ -214,6 +224,19 @@ def load_pairs():
     return P
 
 
+def _pair_tag():
+    """Conditioning label ('mem5max' if the v2 M5 caches are present, else
+    'mid10') detected WITHOUT loading the big per-pair arrays -- np.load on a
+    .npz is lazy, so reading `.files` is cheap. Lets _m4_curves check its plot
+    cache before paying the ~20 GB pair load on a cached rerun."""
+    for ph in PHASES:
+        for name in (f"pairs_ph{ph:03d}_v2.npz", f"pairs_ph{ph:03d}.npz"):
+            p = OUTDIR / name
+            if p.is_file():
+                return "mem5max" if "mem5i" in np.load(p).files else "mid10"
+    return "mid10"
+
+
 def cell_slice_moments(P, label, edges):
     """Per-(rp,rpar) cell, per label slice: counts and v-moment sums.
     `label` is a column name or a per-pair values array."""
@@ -325,6 +348,47 @@ class MixturePDF(VelocityPDF):
             pf = self._fallback(v, rp, rpar).ravel()
             p = np.where(good, p, pf)
         return p.reshape(v.shape)
+
+
+class SingleSlicePDF(VelocityPDF):
+    """One environment slice of a fitted MixturePDF: that slice's conditional
+    v-PDF evaluated at every (r_perp, r_par) -- i.e. the redshift-space signal
+    of a single density slice on its own. The mixture weight is dropped (the
+    slice component is already a normalised density in v); we fall back to the
+    mixture's global fallback where the slice is unpopulated (w<1e-3) or the
+    cell is ill-determined, exactly as MixturePDF gates its own components, so
+    the weighted sum of the slice signals tracks the total mixture."""
+
+    def __init__(self, mix, q):
+        self.components = mix.components
+        (self._wi, self._mi, self._si,
+         self._g1i, self._g2i) = mix._interp[q]
+        self._ok = mix._ok
+        self._fallback = mix._fallback
+
+    def __call__(self, v_los, r_perp, r_par):
+        v, rp, rpar = np.broadcast_arrays(
+            np.asarray(v_los, float), np.asarray(r_perp, float),
+            np.asarray(r_par, float))
+        pts = np.column_stack([rp.ravel(), rpar.ravel()])
+        vf = v.ravel()
+        m = self._mi(pts)
+        s = np.maximum(self._si(pts), 1.0)
+        z = (vf - m) / s
+        comp = np.exp(-0.5 * z * z) / (s * np.sqrt(2 * np.pi))
+        if self.components == "nig":
+            with np.errstate(all="ignore"):
+                al, be, de, mu, valid = _nig_params_from_moments(
+                    m, s ** 2, self._g1i(pts), self._g2i(pts))
+                pn = _gh_density(vf, al, be, de, -0.5, mu)
+            use = valid & np.isfinite(pn) & (pn >= 0)
+            comp = np.where(use, pn, comp)
+        good = ((self._ok(pts) > 0.5) & (self._wi(pts) > 1e-3)
+                & np.isfinite(comp))
+        if not np.all(good):
+            pf = self._fallback(v, rp, rpar).ravel()
+            comp = np.where(good, comp, pf)
+        return comp.reshape(v.shape)
 
 
 # ── analysis driver ──────────────────────────────────────────────────────
@@ -467,8 +531,7 @@ def analyse():
               "mixN": binned(MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf,
                                         components="nig")),
               "NIG": binned(nig_pdf)}
-        emp_cache = (Path(ABACUS_DIR)
-                     / "empirical_pdf_hist_rp15_rpar40_ph000-001.npz")
+        emp_cache = _emp_cache_path()
         if emp_cache.is_file():
             z = np.load(emp_cache)
             mp["emp"] = binned(EmpiricalPDF(z["H"], z["rp_c"], z["rpar_c"],
@@ -492,16 +555,17 @@ def _m4_curves():
     """Compute (or load cached) M4 multipoles for the figure. Conditions on
     the M5-winning label (max-member 1+delta_5) when the v2 caches are
     present, else the midpoint 1+delta_10."""
-    P = load_pairs()
-    tag = "mem5max" if "mem5i" in P else "mid10"
+    tag = _pair_tag()
     fine = _load_fine_multipoles()
     grid = (f"sfine{len(S_EDGES_FINE) - 1}" if fine is not None else "prod")
-    cache = OUTDIR / f"m4_plot_cache_{tag}_{grid}_loggrid.npz"
+    # box count is in the name so the 2-box and 10-box caches never collide
+    cache = OUTDIR / f"m4_plot_cache_{tag}_{grid}_{len(PHASES)}box_loggrid.npz"
     if cache.is_file():
         z = np.load(cache, allow_pickle=True)
         return (z["sk"], z["meas"], z["err"], str(z["tag"]),
                 {str(n): (z[f"mp0_{i}"], z[f"mp2_{i}"])
                  for i, n in enumerate(z["names"])})
+    P = load_pairs()                  # only the recompute path needs the arrays
     r3d = np.hypot(P["rp"], P["rpar"])
     vals = (np.maximum(P["mem5i"], P["mem5j"]) if tag == "mem5max"
             else P["opd10"])
@@ -541,8 +605,7 @@ def _m4_curves():
             MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf,
                        components="gauss")),
     }
-    emp_cache = (Path(ABACUS_DIR)
-                 / "empirical_pdf_hist_rp15_rpar40_ph000-001.npz")
+    emp_cache = _emp_cache_path()
     if emp_cache.is_file():
         z = np.load(emp_cache)
         curves["empirical PDF"] = binned(
@@ -720,17 +783,25 @@ def plot_m4(out="plots/env_split_streaming.pdf"):
         top, bot = axes[0, col], axes[1, col]
         meas, err = measA[mi], errA[mi]
         top.errorbar(sk, sk ** 2 * meas, yerr=sk ** 2 * err, fmt="o", ms=3.2,
-                     capsize=1.5, color="k", label="measured (2 boxes)",
-                     zorder=6)
+                     capsize=1.5, color="k",
+                     label=f"measured ({len(PHASES)} boxes)", zorder=6)
+        # xi0 stays positive over this s-range, so a fractional residual is fine;
+        # xi2 crosses zero (twice), where Dxi2/xi2 diverges -- show the s^2-weighted
+        # DIFFERENCE s^2(model-data) instead, which is finite everywhere and reads
+        # off directly as the vertical gap in the s^2 xi2 panel above.
         with np.errstate(invalid="ignore", divide="ignore"):
-            bot.fill_between(sk, -100 * err / np.abs(meas),
-                             100 * err / np.abs(meas), color="0.88", zorder=0)
+            band = 100 * err / np.abs(meas) if ell == 0 else sk ** 2 * err
+            bot.fill_between(sk, -band, band, color="0.88", zorder=0)
         bot.axhline(0, color="k", lw=0.6)
+        resid_max = 0.0
         for name, (mp, c, ls, lw) in models.items():
             pl = mp[0] if ell == 0 else mp[1]
             top.plot(sk, sk ** 2 * pl, ls, color=c, lw=lw, label=name)
             with np.errstate(invalid="ignore", divide="ignore"):
-                bot.plot(sk, 100 * (pl - meas) / meas, ls, color=c, lw=lw)
+                resid = (100 * (pl - meas) / meas if ell == 0
+                         else sk ** 2 * (pl - meas))
+            bot.plot(sk, resid, ls, color=c, lw=lw)
+            resid_max = max(resid_max, float(np.nanmax(np.abs(resid))))
         top.set_xscale("log")
         bot.set_xscale("log")
         bot.set_xlim(sk.min() * 0.94, sk.max() * 1.06)
@@ -744,12 +815,13 @@ def plot_m4(out="plots/env_split_streaming.pdf"):
         top.grid(alpha=0.15, lw=0.5)
         bot.grid(alpha=0.15, lw=0.5)
         bot.set_xlabel(r"$s$  $[\mathrm{Mpc}/h]$")
-        bot.set_ylabel(rf"$\Delta\xi_{{{ell}}}/\xi_{{{ell}}}$  [%]")
-        bot.set_ylim((-11, 11) if ell == 0 else (-80, 80))
-        if ell == 2:
-            bot.axvline(4.85, color="0.75", lw=0.8, ls=":")
-            bot.annotate("zero\ncrossing", xy=(4.85, -75), ha="center",
-                         va="bottom", fontsize=7.5, color="0.4")
+        if ell == 0:
+            bot.set_ylabel(r"$\Delta\xi_0/\xi_0$  [%]")
+            bot.set_ylim(-11, 11)
+        else:
+            bot.set_ylabel(r"$s^2\,\Delta\xi_2$  $[(\mathrm{Mpc}/h)^2]$")
+            lim = 1.15 * max(resid_max, float(np.nanmax(band)))
+            bot.set_ylim(-lim, lim)
     axes[0, 0].legend(fontsize=8.5, loc="lower right")
     fig.suptitle(r"Density-split streaming model, AbacusSummit c000 "
                  r"$\log_{10}M\geq13$ ($z=0.2$): conditioning on " + cond
@@ -760,11 +832,126 @@ def plot_m4(out="plots/env_split_streaming.pdf"):
     print(f"Saved {out}")
 
 
+def plot_env_slices(out="plots/env_split_slices.pdf"):
+    """Figure: the streaming-model redshift-space multipoles of EACH density
+    slice on its own (the mixture's environment components), coloured
+    underdense->overdense, with the total mixture and the measured multipoles
+    for reference. Each curve is the streaming integral of the GLOBAL 1+xi(r)
+    with that one slice's conditional v-PDF -- isolating how the FoG quadrupole
+    deepens with environment density, the physics the density split captures."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.cm import ScalarMappable
+    from matplotlib.colors import Normalize
+
+    P = load_pairs()
+    tag = "mem5max" if "mem5i" in P else "mid10"
+    cond = (r"$\max_{\rm member}(1+\delta_5)$" if tag == "mem5max"
+            else r"$1+\delta_{10}$ at the pair midpoint")
+    vals = (np.maximum(P["mem5i"], P["mem5j"]) if tag == "mem5max"
+            else P["opd10"])
+    r3d = np.hypot(P["rp"], P["rpar"])
+    sub = vals[r3d < 10.0]
+    qedges = np.quantile(sub, np.linspace(0, 1, N_SLICE + 1))
+    isl = np.clip(np.searchsorted(qedges, sub) - 1, 0, N_SLICE - 1)
+    slice_med = np.array([np.median(sub[isl == q]) for q in range(N_SLICE)])
+    edges = qedges.copy()
+    edges[0], edges[-1] = -np.inf, np.inf
+    S = cell_slice_moments(P, vals, edges)
+    m1, m2, g1, g2 = moments_from_sums(S)
+
+    xiR, xiS, moms, ns, meta = SVA.load_boxes(ABACUS_DIR, phases=PHASES)
+    mom_avg = SVA.weighted_mean_moments(moms)
+    xi_real, mm = SVA.build_inputs(meta["r"], meta["s_edges"][-1],
+                                   xiR.mean(0), mom_avg, meta["r_xi"])
+    nig_pdf = NIGPDF(mm)
+
+    fine = _load_fine_multipoles()
+    if fine is not None:
+        sk, meas_f, err_f, edges_keep = fine
+        meas = np.stack([meas_f[0], meas_f[1]])
+        err = np.stack([err_f[0], err_f[1]])
+    else:
+        s_c = meta["s"]; keep = s_c <= 10.5
+        sk = s_c[keep]; edges_keep = meta["s_edges"][: keep.sum() + 1]
+        _, xiS_all, _, _, _ = SVA.load_boxes(ABACUS_DIR)
+        xiS_avg = xiS.mean(0)
+        xiS_err = xiS_all.std(0, ddof=1) / np.sqrt(len(PHASES))
+        meas = np.stack([xiS_avg[0][: len(sk)], xiS_avg[1][: len(sk)]])
+        err = np.stack([xiS_err[0][: len(sk)], xiS_err[1][: len(sk)]])
+
+    mix = MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf, components="nig")
+
+    def binned(pdf):
+        return StreamingModel(xi_real, pdf, aH=meta["aH"], y_max=RPAR_MAX,
+                              n_y=1200).multipoles_binned(edges_keep, ell_max=2)
+
+    grid = f"sfine{len(S_EDGES_FINE) - 1}" if fine is not None else "prod"
+    cache = OUTDIR / f"env_slices_cache_{tag}_{grid}_{len(PHASES)}box.npz"
+    if cache.is_file():
+        z = np.load(cache)
+        mp0, mp2 = z["mp0"], z["mp2"]
+        tot0, tot2 = z["tot0"], z["tot2"]
+        slice_med, sk = z["slice_med"], z["sk"]
+    else:
+        slc = [binned(SingleSlicePDF(mix, q)) for q in range(N_SLICE)]
+        mp0 = np.stack([c[0] for c in slc])
+        mp2 = np.stack([c[2] for c in slc])
+        tc = binned(mix)
+        tot0, tot2 = tc[0], tc[2]
+        np.savez(cache, mp0=mp0, mp2=mp2, tot0=tot0, tot2=tot2, sk=sk,
+                 slice_med=slice_med)
+    mp = [mp0, mp2]
+    tot = [tot0, tot2]
+
+    cmap = plt.cm.coolwarm
+    norm = Normalize(vmin=0, vmax=N_SLICE - 1)
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.7))
+    for col, ell in enumerate((0, 2)):
+        ax = axes[col]
+        ax.errorbar(sk, sk ** 2 * meas[col], yerr=sk ** 2 * err[col], fmt="o",
+                    ms=3.0, capsize=1.5, color="k", zorder=6,
+                    label="measured (all env.)")
+        ax.plot(sk, sk ** 2 * tot[col], "-", color="k", lw=1.7, zorder=5,
+                label="total mixture")
+        for q in range(N_SLICE):
+            ax.plot(sk, sk ** 2 * mp[col][q], color=cmap(norm(q)), lw=1.6)
+        ax.set_xscale("log")
+        ax.set_xlim(sk.min() * 0.94, sk.max() * 1.06)
+        ticks = [t for t in (0.8, 1, 1.5, 2, 3, 5, 7, 10)
+                 if sk.min() * 0.94 <= t <= sk.max() * 1.06]
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([f"{t:g}" for t in ticks])
+        ax.minorticks_off()
+        ax.axhline(0, color="0.6", lw=0.6)
+        ax.set_xlabel(r"$s$  $[\mathrm{Mpc}/h]$")
+        ax.set_ylabel(rf"$s^2\,\xi_{{{ell}}}(s)$  $[(\mathrm{{Mpc}}/h)^2]$")
+        ax.set_title(rf"$\ell={ell}$")
+        ax.grid(alpha=0.15, lw=0.5)
+    axes[0].legend(fontsize=8.5, loc="upper left")
+    sm = ScalarMappable(norm=norm, cmap=cmap)
+    sm.set_array([])
+    cb = fig.colorbar(sm, ax=axes, fraction=0.03, pad=0.02,
+                      ticks=range(N_SLICE))
+    cb.set_ticklabels([f"{m:.2f}" for m in slice_med])
+    cb.set_label(r"slice median $1+\delta_5$  (underdense $\to$ overdense)")
+    fig.suptitle(r"Per-environment streaming RSD signal, AbacusSummit c000 "
+                 r"$\log_{10}M\geq13$ ($z=0.2$): conditioning on " + cond
+                 + rf", {N_SLICE} slices, {len(PHASES)} boxes", fontsize=11)
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    Path("plots").mkdir(exist_ok=True)
+    fig.savefig(out, bbox_inches="tight")
+    print(f"Saved {out}")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--phase", type=int, default=None)
     ap.add_argument("--plot", action="store_true",
                     help="make the M4 multipole comparison figure (R=10)")
+    ap.add_argument("--plot_slices", action="store_true",
+                    help="make the per-environment-slice RSD signal figure")
     ap.add_argument("--m5", action="store_true",
                     help="conditioning-variable sweep (needs v2 pair caches)")
     ap.add_argument("--measure_fine", action="store_true",
@@ -776,6 +963,8 @@ if __name__ == "__main__":
         measure_fine_multipoles()
     elif a.plot:
         plot_m4()
+    elif a.plot_slices:
+        plot_env_slices()
     elif a.m5:
         m5()
     else:
