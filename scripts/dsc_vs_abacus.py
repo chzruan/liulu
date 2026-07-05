@@ -114,19 +114,34 @@ def plot(outbase, phases, out_pdf):
 
     D = predict(outbase, phases)
     s, res, qmed, nb = D["s_c"], D["res"], D["qmed"], D["nb"]
+    # drop the largest s-bin(s): there sqrt(s^2 + y_max^2) exceeds the r-table
+    # extent, so the y-integral edge-truncates and the model spikes (untrustworthy)
+    keep = s <= 50.0
+    s = s[keep]
+    s2 = s ** 2
     ei = {e: i for i, e in enumerate(ELLS)}
-    fig, axes = plt.subplots(2, N_Q, figsize=(3.0 * N_Q, 6.2), sharex=True)
+    # coolwarm underdense->overdense to match the env-split figures
+    qcol = [plt.cm.coolwarm(x) for x in np.linspace(0.06, 0.94, N_Q)]
+    # darker version for the (otherwise white-ish midpoint) title text
+    qcol_txt = [tuple(0.62 * np.asarray(c[:3])) for c in qcol]
+    fig, axes = plt.subplots(2, N_Q, figsize=(3.0 * N_Q, 6.3), sharex=True)
     for q in range(N_Q):
         r = res[q]
         for row, ell in enumerate((0, 2)):
             ax = axes[row, q]
-            m = r["meas"][ei[ell]]
-            e = r["err"][ei[ell]]
-            ax.errorbar(s, m, yerr=e, fmt="o", ms=3, capsize=1.5, color="k",
-                        zorder=5, label="measured" if (row == 0 and q == 0) else None)
-            ax.plot(s, r["preds"]["Gauss"][ell], "--", color="#ff7f0e", lw=1.7,
+            m = r["meas"][ei[ell]][keep]
+            e = r["err"][ei[ell]][keep]
+            # measured: s^2-weighted +-1sigma band (25-box error on the mean)
+            ax.fill_between(s, s2 * (m - e), s2 * (m + e), color="0.80",
+                            lw=0, zorder=1,
+                            label="Abacus $\\pm1\\sigma$" if (row == 0 and q == 0) else None)
+            ax.plot(s, s2 * m, "o", ms=2.6, color="k", zorder=4,
+                    label="measured" if (row == 0 and q == 0) else None)
+            ax.plot(s, s2 * r["preds"]["Gauss"][ell][keep], "--", color="#ff7f0e",
+                    lw=1.6, zorder=3,
                     label="Gauss SM" if (row == 0 and q == 0) else None)
-            ax.plot(s, r["preds"]["NIG"][ell], "-", color="#1f77b4", lw=1.7,
+            ax.plot(s, s2 * r["preds"]["NIG"][ell][keep], "-", color="#1f77b4",
+                    lw=1.8, zorder=3,
                     label="NIG SM" if (row == 0 and q == 0) else None)
             ax.axhline(0, color="0.6", lw=0.5)
             ax.grid(alpha=0.15, lw=0.5)
@@ -137,12 +152,13 @@ def plot(outbase, phases, out_pdf):
             ax.minorticks_off()
             if row == 0:
                 ax.set_title(rf"DS{q+1}  $1+\delta_{{15}}\!=\!{qmed[q]:.2f}$",
-                             fontsize=9)
+                             fontsize=9, color=qcol_txt[q], fontweight="bold")
             if q == 0:
-                ax.set_ylabel(rf"$\xi_{{{ell}}}^{{\rm DS}}(s)$")
+                ax.set_ylabel(rf"$s^2\,\xi_{{{ell}}}^{{\rm DS}}(s)$"
+                              r"  $[(\mathrm{Mpc}/h)^2]$")
             if row == 1:
                 ax.set_xlabel(r"$s$  [Mpc/$h$]")
-    axes[0, 0].legend(fontsize=8, loc="best")
+    axes[0, 0].legend(fontsize=7.5, loc="best")
     fig.suptitle("Density-split streaming (Paillas+21 method) with liulu vs "
                  f"AbacusSummit c000 CCF (logM>=13, z=0.2, {nb} box"
                  f"{'es' if nb > 1 else ''})", fontsize=12)
