@@ -599,6 +599,36 @@ velocity relations, and an explicit two-component (infall plus virial) closure
 targeted at the $s\lesssim2.5\Mpch$ regime that remains open --- the natural home
 for the next \liulu\ closure plug-in.
 
+\paragraph*{Outlook: environment-aware HOD and density-split RSD.} The pair
+partition of \S\ref{sec:partition} suggests a natural synthesis with
+\emph{environment-aware} halo occupation. \citet{Collier2026} show that a
+mass-only HOD underestimates real-space galaxy clustering by $10$--$20\%$ at
+$z\lesssim1$ (galaxy assembly bias), and that adding the halo environment
+(the overdensity of a $2R_{200\rm m}$--$8\Mpch$ annulus) as a secondary
+occupation variable reduces this deficit to $2$--$3\%$; in $f(R)$ gravity the
+effect is amplified by chameleon screening. That construction is the
+\emph{occupation} face of environment; the density-conditioned streaming here is
+its \emph{velocity} face. Because the streaming integral commutes with the same
+partition, the two compose directly: an environment-augmented occupation
+$N(M\,|\,\delta)$ supplies the per-environment weights and conditional clustering,
+while the density label then conditions $\mathcal P(\vlos\mid\mathbf r,\delta)$
+for the redshift-space prediction. The composition is arguably necessary rather
+than merely convenient --- density-split observables are split \emph{by}
+environment, so an assembly-bias-blind occupation would propagate the $10$--$20\%$
+real-space error of \citet{Collier2026} straight into the density-conditioned
+multipoles and hence into $f\sigma_8$. In $f(R)$ the environment dependence then
+enters both channels at once (screening in the occupation, the fifth force in the
+velocities), and the density split isolates the cleanest, unscreened regime ---
+a promising joint test. Two frictions must be resolved: the occupation
+environment ($\sim8\Mpch$, large-scale) and the velocity-closure environment
+(the group scale $\sim5\Mpch$, \S\ref{sec:envmix}) are correlated but distinct
+variables, and the galaxy deep-FoG quadrupole is ultimately dominated by
+satellite virial motions supplied by the HOD itself, with which assembly bias
+interacts. A minimal test --- two mocks matched in real-space large-scale
+clustering, one mass-only and one environment-augmented, compared through
+\liulu's density-split pipeline --- would reveal whether density-split RSD is a
+velocity-side handle on assembly bias that real-space clustering cannot see.
+
 \section*{Acknowledgements}
 CZR thanks the developers of \code{pycorr}, \code{Corrfunc}, and AbacusSummit.
 This work used the DiRAC Memory Intensive service (COSMA) at Durham University.
