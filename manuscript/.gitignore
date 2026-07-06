@@ -1,0 +1,10 @@
+# LaTeX build artifacts (source-only, mirroring docs/)
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.toc
+*.synctex.gz
+# the compiled manuscript (figures under figs/ stay tracked)
+/liulu_paper.pdf
