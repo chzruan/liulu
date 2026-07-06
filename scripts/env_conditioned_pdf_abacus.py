@@ -845,48 +845,26 @@ def plot_env_slices(out="plots/env_split_slices.pdf"):
     from matplotlib.cm import ScalarMappable
     from matplotlib.colors import Normalize
 
-    P = load_pairs()
-    tag = "mem5max" if "mem5i" in P else "mid10"
+    tag = _pair_tag()
     cond = (r"$\max_{\rm member}(1+\delta_5)$" if tag == "mem5max"
             else r"$1+\delta_{10}$ at the pair midpoint")
-    vals = (np.maximum(P["mem5i"], P["mem5j"]) if tag == "mem5max"
-            else P["opd10"])
-    r3d = np.hypot(P["rp"], P["rpar"])
-    sub = vals[r3d < 10.0]
-    qedges = np.quantile(sub, np.linspace(0, 1, N_SLICE + 1))
-    isl = np.clip(np.searchsorted(qedges, sub) - 1, 0, N_SLICE - 1)
-    slice_med = np.array([np.median(sub[isl == q]) for q in range(N_SLICE)])
-    edges = qedges.copy()
-    edges[0], edges[-1] = -np.inf, np.inf
-    S = cell_slice_moments(P, vals, edges)
-    m1, m2, g1, g2 = moments_from_sums(S)
 
-    xiR, xiS, moms, ns, meta = SVA.load_boxes(ABACUS_DIR, phases=PHASES)
-    mom_avg = SVA.weighted_mean_moments(moms)
-    xi_real, mm = SVA.build_inputs(meta["r"], meta["s_edges"][-1],
-                                   xiR.mean(0), mom_avg, meta["r_xi"])
-    nig_pdf = NIGPDF(mm)
-
+    # measured multipoles (cheap: the fine-grid caches, else the box scatter)
     fine = _load_fine_multipoles()
     if fine is not None:
         sk, meas_f, err_f, edges_keep = fine
         meas = np.stack([meas_f[0], meas_f[1]])
         err = np.stack([err_f[0], err_f[1]])
     else:
+        xiR, xiS, moms, ns, meta = SVA.load_boxes(ABACUS_DIR, phases=PHASES)
         s_c = meta["s"]; keep = s_c <= 10.5
         sk = s_c[keep]; edges_keep = meta["s_edges"][: keep.sum() + 1]
         _, xiS_all, _, _, _ = SVA.load_boxes(ABACUS_DIR)
-        xiS_avg = xiS.mean(0)
         xiS_err = xiS_all.std(0, ddof=1) / np.sqrt(len(PHASES))
-        meas = np.stack([xiS_avg[0][: len(sk)], xiS_avg[1][: len(sk)]])
+        meas = np.stack([xiS.mean(0)[0][: len(sk)], xiS.mean(0)[1][: len(sk)]])
         err = np.stack([xiS_err[0][: len(sk)], xiS_err[1][: len(sk)]])
 
-    mix = MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf, components="nig")
-
-    def binned(pdf):
-        return StreamingModel(xi_real, pdf, aH=meta["aH"], y_max=RPAR_MAX,
-                              n_y=1200).multipoles_binned(edges_keep, ell_max=2)
-
+    # the per-slice curves are cached; check BEFORE the ~20 GB pair load
     grid = f"sfine{len(S_EDGES_FINE) - 1}" if fine is not None else "prod"
     cache = OUTDIR / f"env_slices_cache_{tag}_{grid}_{len(PHASES)}box.npz"
     if cache.is_file():
@@ -895,6 +873,28 @@ def plot_env_slices(out="plots/env_split_slices.pdf"):
         tot0, tot2 = z["tot0"], z["tot2"]
         slice_med, sk = z["slice_med"], z["sk"]
     else:
+        P = load_pairs()
+        vals = (np.maximum(P["mem5i"], P["mem5j"]) if tag == "mem5max"
+                else P["opd10"])
+        r3d = np.hypot(P["rp"], P["rpar"])
+        sub = vals[r3d < 10.0]
+        qedges = np.quantile(sub, np.linspace(0, 1, N_SLICE + 1))
+        isl = np.clip(np.searchsorted(qedges, sub) - 1, 0, N_SLICE - 1)
+        slice_med = np.array([np.median(sub[isl == q]) for q in range(N_SLICE)])
+        edges = qedges.copy(); edges[0], edges[-1] = -np.inf, np.inf
+        S = cell_slice_moments(P, vals, edges)
+        m1, m2, g1, g2 = moments_from_sums(S)
+        xiR, xiS, moms, ns, meta = SVA.load_boxes(ABACUS_DIR, phases=PHASES)
+        mom_avg = SVA.weighted_mean_moments(moms)
+        xi_real, mm = SVA.build_inputs(meta["r"], meta["s_edges"][-1],
+                                       xiR.mean(0), mom_avg, meta["r_xi"])
+        nig_pdf = NIGPDF(mm)
+        mix = MixturePDF(S, m1, m2, g1, g2, fallback=nig_pdf, components="nig")
+
+        def binned(pdf):
+            return StreamingModel(xi_real, pdf, aH=meta["aH"], y_max=RPAR_MAX,
+                                  n_y=1200).multipoles_binned(edges_keep,
+                                                              ell_max=2)
         slc = [binned(SingleSlicePDF(mix, q)) for q in range(N_SLICE)]
         mp0 = np.stack([c[0] for c in slc])
         mp2 = np.stack([c[2] for c in slc])
@@ -930,16 +930,18 @@ def plot_env_slices(out="plots/env_split_slices.pdf"):
         ax.set_title(rf"$\ell={ell}$")
         ax.grid(alpha=0.15, lw=0.5)
     axes[0].legend(fontsize=8.5, loc="upper left")
-    sm = ScalarMappable(norm=norm, cmap=cmap)
-    sm.set_array([])
-    cb = fig.colorbar(sm, ax=axes, fraction=0.03, pad=0.02,
-                      ticks=range(N_SLICE))
-    cb.set_ticklabels([f"{m:.2f}" for m in slice_med])
-    cb.set_label(r"slice median $1+\delta_5$  (underdense $\to$ overdense)")
     fig.suptitle(r"Per-environment streaming RSD signal, AbacusSummit c000 "
                  r"$\log_{10}M\geq13$ ($z=0.2$): conditioning on " + cond
                  + rf", {N_SLICE} slices, {len(PHASES)} boxes", fontsize=11)
-    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    # reserve the right strip, then put the colourbar in its own axes so it
+    # never overlaps the right (ell=2) panel
+    fig.tight_layout(rect=[0, 0, 0.90, 0.95])
+    sm = ScalarMappable(norm=norm, cmap=cmap)
+    sm.set_array([])
+    cax = fig.add_axes([0.915, 0.14, 0.016, 0.72])
+    cb = fig.colorbar(sm, cax=cax, ticks=range(N_SLICE))
+    cb.set_ticklabels([f"{m:.2f}" for m in slice_med])
+    cb.set_label(r"slice median $1+\delta_5$  (underdense $\to$ overdense)")
     Path("plots").mkdir(exist_ok=True)
     fig.savefig(out, bbox_inches="tight")
     print(f"Saved {out}")

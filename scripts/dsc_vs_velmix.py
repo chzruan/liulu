@@ -145,16 +145,17 @@ def plot(outbase, out_pdf):
     axes[0, 0].legend(fontsize=8, loc="upper left")
     axes[1, 0].legend(fontsize=8, loc="lower left")
 
-    # shared percentile colourbar (both splits are equal-count density bins)
-    sm = ScalarMappable(norm=Normalize(0, 1), cmap=plt.cm.coolwarm)
-    sm.set_array([])
-    cb = fig.colorbar(sm, ax=axes, fraction=0.03, pad=0.015)
-    cb.set_label("density percentile  (underdense $\\to$ overdense)")
-
     fig.suptitle("Density split, two ways, through liulu -- AbacusSummit c000 "
                  rf"($\log_{{10}}M\geq13$, $z=0.2$, {G['nb']} boxes): "
                  "velocity-only vs full-2PCF (Paillas+21 DSC)", fontsize=11.5)
-    fig.tight_layout(rect=[0, 0, 1, 0.96])
+    # reserve the right strip, then a dedicated colourbar axes (shared
+    # percentile axis for both splits) so it never overlaps the ell=2 column
+    fig.tight_layout(rect=[0, 0, 0.91, 0.96])
+    sm = ScalarMappable(norm=Normalize(0, 1), cmap=plt.cm.coolwarm)
+    sm.set_array([])
+    cax = fig.add_axes([0.925, 0.10, 0.014, 0.80])
+    cb = fig.colorbar(sm, cax=cax)
+    cb.set_label("density percentile  (underdense $\\to$ overdense)")
     Path("plots").mkdir(exist_ok=True)
     fig.savefig(out_pdf, bbox_inches="tight")
     print(f"Saved {out_pdf}")
