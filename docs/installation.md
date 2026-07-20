@@ -1,33 +1,38 @@
 # Installation
 
-## Environment
+## Requirements
 
-`liulu` is developed against the **`cosemu`** micromamba environment, where it is
-installed editable. Always prefix Python/pip with `micromamba run -n cosemu`:
+- Python ≥ 3.9
+- NumPy, SciPy, and (for the Hankel-transform `xi(r)` providers and
+  `Cosmology`) Astropy — installed automatically as dependencies.
 
-```bash
-micromamba run -n cosemu python -m pytest liulu/tests/ -v
-```
+Use whatever Python environment you prefer (venv, conda, …); the commands
+below assume it is active.
 
 ## Editable install
 
 From the repository root:
 
 ```bash
-micromamba run -n cosemu pip install -e .
+git clone https://github.com/chzruan/liulu.git
+cd liulu
+pip install -e .
 ```
 
-The package depends on NumPy, SciPy, and (for the Hankel-transform `xi(r)`
-providers and `Cosmology`) Astropy.
+The skew-t moment-matching lookup table ships pre-built with the repository
+(`liulu/data/skewt_param_table.npz`); if it is missing or its grid/version
+changes, it is rebuilt automatically on first use (a few minutes, once).
 
 ## Running the tests
 
+The test suite is self-contained — no external data is needed:
+
 ```bash
 # full suite
-micromamba run -n cosemu python -m pytest liulu/tests/ -v
+python -m pytest liulu/tests/ -v
 
 # a single file
-micromamba run -n cosemu python -m pytest liulu/tests/test_los_projection.py -v
+python -m pytest liulu/tests/test_los_projection.py -v
 ```
 
 Tests live under `liulu/tests/` (configured in `pyproject.toml`). Projection
@@ -37,8 +42,9 @@ expectations; the integrator is checked against the linear/Kaiser limit.
 ## Building this documentation
 
 ```bash
-micromamba run -n cosemu mkdocs serve     # live preview at http://127.0.0.1:8000
-micromamba run -n cosemu mkdocs build     # static site into ./site
+pip install -r docs/requirements.txt
+mkdocs serve     # live preview at http://127.0.0.1:8000
+mkdocs build     # static site into ./site
 ```
 
 The API reference is generated from the in-code docstrings by

@@ -14,14 +14,14 @@ Key facts for working in this repo:
   j=tangential order). PDF signature pdf(v_los, r_perp, r_par) with r_par >= 0.
 - Velocity PDF recommendation: NIGPDF (analytic, default) > tuned constant-lambda
   GHD > measured-PDF emulator. Scale-dependent lambda(r) overfits — not recommended.
-- Environment: always run Python via `micromamba run -n cosemu`.
+- Tests are self-contained: `python -m pytest liulu/tests/ -v` (no external data).
 - Gotchas: keep StreamingModel n_y >= 300 (FoG dip); TabulatedXi defaults to
   log-log interpolation; set JULIA_NUM_THREADS=1 for the external PairVel.jl.
 
 ## Docs
 
 - [Home / overview](docs/index.md): what liulu is, 30-second example, PDF ladder.
-- [Installation](docs/installation.md): cosemu env, editable install, tests, building docs.
+- [Installation](docs/installation.md): editable install, tests, building docs.
 - [Architecture](docs/concepts/architecture.md): the physics/numerics split, data flow, how to extend.
 - [The streaming model](docs/concepts/streaming-model.md): the integral, geometry, multipoles, resolution knobs.
 - [Velocity PDFs](docs/concepts/velocity-pdfs.md): Gaussian/skew-t/NIG/GHD and the moment->parameter maths.

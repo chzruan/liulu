@@ -97,8 +97,9 @@ measured/emulated PDF or $>$4 moments. Evidence: [Validation](validation.md).
 ## Environment / commands
 
 ```bash
-micromamba run -n cosemu python -m pytest liulu/tests/ -v   # tests
-micromamba run -n cosemu mkdocs build                       # this site
+python -m pytest liulu/tests/ -v   # tests (self-contained, no external data)
+mkdocs build                       # this site
 ```
 
-Always prefix Python/pip with `micromamba run -n cosemu`.
+Run these in whatever Python environment the package is installed in — no
+specific environment manager is assumed.

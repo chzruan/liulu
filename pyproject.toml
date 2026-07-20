@@ -6,6 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "liulu"
 version = "0.1.0"
 description = "Streaming model of redshift-space distortions"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "Cheng-Zong Ruan", email = "chzruan@gmail.com"}]
 requires-python = ">=3.9"
 dependencies = [
     "numpy",
@@ -13,12 +16,19 @@ dependencies = [
     "astropy",
 ]
 
+[project.urls]
+Documentation = "https://chzruan.github.io/liulu/"
+Source = "https://github.com/chzruan/liulu"
+
 [project.optional-dependencies]
 test = ["pytest"]
 
 [tool.setuptools.packages.find]
 include = ["liulu*"]
 exclude = ["old*", "scripts*", "plots*"]
+
+[tool.setuptools.package-data]
+liulu = ["data/*.npz"]
 
 [tool.pytest.ini_options]
 testpaths = ["liulu/tests"]

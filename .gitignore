@@ -13,9 +13,6 @@ dist/
 .ruff_cache/
 .mypy_cache/
 
-# Generated skew-t parameter cache (rebuilt on first use)
-liulu/data/skewt_param_table.npz
-
 # Output products
 plots/
 
@@ -29,6 +26,13 @@ docs/*.pdf
 data/measurements/
 old/
 resume.md
+
+# Paper draft (kept locally, not published with the repo)
+manuscript/
+
+# Local one-off analysis scripts (not part of the public repo)
+scripts/kaiser_largescale.py
+scripts/measure_largescale.py
 
 # MkDocs build output
 site/
