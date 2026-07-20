@@ -1,5 +1,9 @@
 # liulu
 
+<p align="center">
+  <img src="img/liulu_v1.jpg" alt="liulu logo" width="220">
+</p>
+
 **`liulu`** is a Python package implementing the **streaming model of
 redshift-space distortions** (RSD) — the mapping from the real-space galaxy/halo
 correlation function and the pairwise velocity distribution to the

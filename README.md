@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/img/liulu_v1.jpg" alt="liulu logo" width="220">
+</p>
+
 # liulu
 
 **`liulu`** is a Python package implementing the **streaming model of
