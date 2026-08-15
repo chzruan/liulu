@@ -19,7 +19,7 @@ from scipy.stats import t as student_t
 from scipy.optimize import fsolve
 
 from .base import VelocityPDF, PairwiseVelocityMoments
-from .los_projection import project_to_los
+from .los_projection import project_to_los, separation_geometry
 
 
 def _require_positive_variance(c2, cls_name):
@@ -55,8 +55,9 @@ class GaussianPDF(VelocityPDF):
         self._c2_los = project_to_los(moments, n=2, mode="c")
 
     def __call__(self, v_los, r_perp, r_par):
-        mean = self._mean_los(r_perp, r_par)
-        var = self._c2_los(r_perp, r_par)
+        r, mu = separation_geometry(r_perp, r_par)
+        mean = self._mean_los(r_perp, r_par, _r=r, _mu=mu)
+        var = self._c2_los(r_perp, r_par, _r=r, _mu=mu)
         _require_positive_variance(var, "GaussianPDF")
         inv_sigma = 1.0 / np.sqrt(var)
         z = (v_los - mean) * inv_sigma
@@ -85,10 +86,11 @@ class _FourMomentPDF(VelocityPDF):
 
     def _los_moments(self, r_perp, r_par):
         """(mean, c2, gamma1, gamma2) at (r_perp, r_par), all atleast-1d."""
-        mean = np.atleast_1d(self._mean_los(r_perp, r_par))
-        c2 = np.atleast_1d(self._c2_los(r_perp, r_par))
-        c3 = np.atleast_1d(self._c3_los(r_perp, r_par))
-        c4 = np.atleast_1d(self._c4_los(r_perp, r_par))
+        r, mu = separation_geometry(r_perp, r_par)
+        mean = np.atleast_1d(self._mean_los(r_perp, r_par, _r=r, _mu=mu))
+        c2 = np.atleast_1d(self._c2_los(r_perp, r_par, _r=r, _mu=mu))
+        c3 = np.atleast_1d(self._c3_los(r_perp, r_par, _r=r, _mu=mu))
+        c4 = np.atleast_1d(self._c4_los(r_perp, r_par, _r=r, _mu=mu))
         _require_positive_variance(c2, type(self).__name__)
         g1 = c3 / c2 ** 1.5
         g2 = c4 / c2 ** 2 - 3.0
@@ -134,7 +136,9 @@ def _skewt_pdf(v, w, v_c, alpha, nu):
     """
     z = (v - v_c) / w
     cdf_arg = alpha * z * np.sqrt((nu + 1.0) / (z ** 2 + nu))
-    return 2.0 / w * student_t.pdf(z, df=nu) * student_t.cdf(cdf_arg, df=nu + 1.0)
+    # special.stdtr is the Student-t CDF ufunc scipy.stats.t.cdf wraps
+    # (bit-identical), minus the distribution-machinery overhead.
+    return 2.0 / w * student_t.pdf(z, df=nu) * special.stdtr(nu + 1.0, cdf_arg)
 
 
 def _gamma1_constraint(alpha, nu, target):

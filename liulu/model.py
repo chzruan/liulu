@@ -26,6 +26,11 @@ _TRUNCATION_WARN_REL = 1e-3
 # Below this the Fingers-of-God dip in xi_2 (s ~ 3-5 Mpc/h) is under-resolved.
 _N_Y_FLOOR = 300
 
+# Cap on the (points x y-nodes) tensor per chunk of the LOS integral
+# (~32 MB per float64 array), so peak memory stays bounded however many
+# (s, mu) points a multipole or 2-D call requests.
+_MAX_CHUNK_ELEMENTS = 4_000_000
+
 
 class StreamingModel:
     """Streaming model of redshift-space distortions.
@@ -90,6 +95,101 @@ class StreamingModel:
 
     # ── core integral ─────────────────────────────────────────────────
 
+    def _integrate(self, s_perp, s_par):
+        """``1 + xi^s`` at paired 1-D ``(s_perp, s_par)`` arrays.
+
+        Evaluation is chunked so the (points x y-nodes) tensors stay below
+        ``_MAX_CHUNK_ELEMENTS`` however many points are requested; results
+        are identical to the unchunked evaluation. Domain / truncation
+        diagnostics are accumulated across chunks and warned once.
+        """
+        n_pts = s_perp.size
+        n_nodes = 2 * self.n_y
+        u = np.linspace(0.0, 1.0, n_nodes)
+        out = np.empty(n_pts)
+
+        n_peak_excluded = 0
+        max_abs_spar = 0.0
+        n_edge_bad = 0
+        worst_edge_rel = 0.0
+        worst_edge_pt = 0
+
+        chunk = max(1, _MAX_CHUNK_ELEMENTS // n_nodes)
+        for a in range(0, n_pts, chunk):
+            b = min(n_pts, a + chunk)
+            sp = s_perp[a:b, np.newaxis]
+            sl = s_par[a:b, np.newaxis]
+
+            # Per-point integration domain following s_par: it always covers
+            # the (1+xi) peak at y ~ 0 and the velocity-PDF peak at y ~ s_par
+            # with a y_pad margin, so no s_par silently runs off the end of a
+            # fixed grid.
+            lo = np.minimum(0.0, sl) - self.y_pad
+            hi = np.maximum(0.0, sl) + self.y_pad
+            if self.y_max is not None:
+                excluded = np.abs(sl) > self.y_max
+                if np.any(excluded):
+                    n_peak_excluded += int(np.count_nonzero(excluded))
+                    max_abs_spar = max(max_abs_spar, float(np.abs(sl).max()))
+                lo = np.maximum(lo, -self.y_max)
+                hi = np.minimum(hi, self.y_max)
+
+            Y = lo + (hi - lo) * u
+            r = np.sqrt(sp ** 2 + Y ** 2)
+            # At y = 0 the projected PDF is symmetric in v (all odd LOS
+            # moments vanish at mu_r = 0), so either sign gives the same
+            # density and sign(0) := +1 is exact -- no epsilon hole around
+            # the origin needed.
+            sign_y = np.where(Y >= 0.0, 1.0, -1.0)
+            v_los = self.aH * (sl - Y) * sign_y
+
+            xi_r = self.xi(r)
+            pdf_val = self.pdf(v_los, sp, np.abs(Y))
+            integrand = self.aH * (1.0 + xi_r) * pdf_val
+            if not np.all(np.isfinite(integrand)):
+                bad = ~np.isfinite(integrand)
+                i_pt = int(np.unravel_index(np.argmax(bad), bad.shape)[0])
+                raise ValueError(
+                    f"StreamingModel: non-finite integrand at "
+                    f"{np.count_nonzero(bad)} of {bad.size} quadrature points "
+                    f"(first at s_perp={s_perp[a + i_pt]:.6g}, "
+                    f"s_par={s_par[a + i_pt]:.6g}). Check the xi(r) and "
+                    f"velocity-moment inputs and their extrapolation.")
+
+            res = simpson(integrand, x=Y, axis=-1)
+            out[a:b] = res
+
+            # Truncation diagnostic: the integrand should have decayed at
+            # both domain edges; if not, the missing tail is estimated
+            # (conservatively, as edge value x y_pad) against the integral.
+            edge = np.maximum(integrand[:, 0], integrand[:, -1])
+            rel = edge * self.y_pad / np.maximum(np.abs(res), 1e-2)
+            i_worst = int(np.argmax(rel))
+            if rel[i_worst] > worst_edge_rel:
+                worst_edge_rel = float(rel[i_worst])
+                worst_edge_pt = a + i_worst
+            n_edge_bad += int(np.count_nonzero(rel > _TRUNCATION_WARN_REL))
+
+        if n_peak_excluded:
+            warnings.warn(
+                f"StreamingModel: y_max={self.y_max:.4g} excludes the "
+                f"velocity-PDF peak (at y ~ s_par) for {n_peak_excluded} of "
+                f"{n_pts} points with |s_par| up to {max_abs_spar:.4g} "
+                f"Mpc/h; xi^s there is invalid. Raise y_max or leave it "
+                f"None.", RuntimeWarning, stacklevel=3)
+        if n_edge_bad:
+            hint = ("increase y_pad" if self.y_max is None
+                    else "increase y_pad and raise (or drop) y_max")
+            warnings.warn(
+                f"StreamingModel: LOS integrand has not decayed at the "
+                f"integration-domain edge for {n_edge_bad} of {n_pts} points "
+                f"(worst estimated truncation ~{worst_edge_rel:.2g} relative, "
+                f"at s_perp={s_perp[worst_edge_pt]:.4g}, "
+                f"s_par={s_par[worst_edge_pt]:.4g}); {hint}.",
+                RuntimeWarning, stacklevel=3)
+
+        return out
+
     def xi_s_smu(self, s, mu):
         """Compute xi^s on a (s, mu) grid.
 
@@ -116,106 +216,35 @@ class StreamingModel:
 
         S = s.reshape(-1, 1)
         MU = mu.reshape(1, -1)
-        s_par = S * MU
-        s_perp = S * np.sqrt(1.0 - MU ** 2)
+        s_par = (S * MU).ravel()
+        s_perp = (S * np.sqrt(1.0 - MU ** 2)).ravel()
 
-        # Per-point integration domain following s_par: it always covers the
-        # (1+xi) peak at y ~ 0 and the velocity-PDF peak at y ~ s_par with a
-        # y_pad margin, so no s_par silently runs off the end of a fixed grid.
-        lo = np.minimum(0.0, s_par) - self.y_pad
-        hi = np.maximum(0.0, s_par) + self.y_pad
-        if self.y_max is not None:
-            if np.any(np.abs(s_par) > self.y_max):
-                n_bad = int(np.count_nonzero(np.abs(s_par) > self.y_max))
-                warnings.warn(
-                    f"StreamingModel: y_max={self.y_max:.4g} excludes the "
-                    f"velocity-PDF peak (at y ~ s_par) for {n_bad} (s, mu) "
-                    f"points with |s_par| up to {np.abs(s_par).max():.4g} "
-                    f"Mpc/h; xi^s there is invalid. Raise y_max or leave it "
-                    f"None.", RuntimeWarning, stacklevel=2)
-            lo = np.maximum(lo, -self.y_max)
-            hi = np.minimum(hi, self.y_max)
-
-        u = np.linspace(0.0, 1.0, 2 * self.n_y)
-        Y = lo[:, :, np.newaxis] + (hi - lo)[:, :, np.newaxis] * u
-        PERP = s_perp[:, :, np.newaxis]
-        PARA = s_par[:, :, np.newaxis]
-
-        r = np.sqrt(PERP ** 2 + Y ** 2)
-        # At y = 0 the projected PDF is symmetric in v (all odd LOS moments
-        # vanish at mu_r = 0), so either sign gives the same density and
-        # sign(0) := +1 is exact -- no epsilon hole around the origin needed.
-        sign_y = np.where(Y >= 0.0, 1.0, -1.0)
-        v_los = self.aH * (PARA - Y) * sign_y
-
-        xi_r = self.xi(r)
-        pdf_val = self.pdf(v_los, PERP, np.abs(Y))
-        integrand = self.aH * (1.0 + xi_r) * pdf_val
-        if not np.all(np.isfinite(integrand)):
-            bad = ~np.isfinite(integrand)
-            i_s, i_mu, _ = np.unravel_index(np.argmax(bad), bad.shape)
-            raise ValueError(
-                f"StreamingModel: non-finite integrand at "
-                f"{np.count_nonzero(bad)} of {bad.size} quadrature points "
-                f"(first at s={s[i_s]:.6g}, mu={mu[i_mu]:.6g}). Check the "
-                f"xi(r) and velocity-moment inputs and their extrapolation.")
-
-        one_plus_xi_s = simpson(integrand, x=Y, axis=-1)
-
-        # Truncation diagnostic: the integrand should have decayed at both
-        # domain edges; if not, the missing tail is estimated (conservatively,
-        # as edge value x y_pad) and compared against the integral itself.
-        edge = np.maximum(integrand[..., 0], integrand[..., -1])
-        tail_est = edge * self.y_pad
-        rel = tail_est / np.maximum(np.abs(one_plus_xi_s), 1e-2)
-        if np.any(rel > _TRUNCATION_WARN_REL):
-            n_bad = int(np.count_nonzero(rel > _TRUNCATION_WARN_REL))
-            i_s, i_mu = np.unravel_index(np.argmax(rel), rel.shape)
-            hint = ("increase y_pad"
-                    if self.y_max is None
-                    else "increase y_pad and raise (or drop) y_max")
-            warnings.warn(
-                f"StreamingModel: LOS integrand has not decayed at the "
-                f"integration-domain edge for {n_bad} of {rel.size} (s, mu) "
-                f"points (worst estimated truncation ~{rel.max():.2g} "
-                f"relative, at s={s[i_s]:.4g}, mu={mu[i_mu]:.4g}); {hint}.",
-                RuntimeWarning, stacklevel=2)
-
-        return one_plus_xi_s - 1.0
+        one_plus = self._integrate(s_perp, s_par)
+        return one_plus.reshape(s.size, mu.size) - 1.0
 
     # ── convenience wrappers ──────────────────────────────────────────
 
     def xi_s_2d(self, s_perp, s_par):
-        """Evaluate xi^s at given (s_perp, s_par) points.
+        """Evaluate xi^s at paired (s_perp, s_par) points (vectorised).
 
         Parameters
         ----------
         s_perp : array_like
-            Transverse separation(s), Mpc/h.
+            Transverse separation(s), Mpc/h. Broadcast against ``s_par``.
         s_par : array_like
             Line-of-sight separation(s), Mpc/h.
 
         Returns
         -------
         ndarray
-            xi^s values, same shape as input.
+            xi^s values, in the broadcast shape of the inputs.
         """
         s_perp = np.atleast_1d(np.asarray(s_perp, dtype=np.float64))
         s_par = np.atleast_1d(np.asarray(s_par, dtype=np.float64))
-
-        s = np.sqrt(s_perp ** 2 + s_par ** 2)
-        mu = np.where(s > 0, s_par / s, 0.0)
-
-        # Evaluate one by one (each point may have unique s,mu)
-        shape = s.shape
-        s_flat = s.ravel()
-        mu_flat = mu.ravel()
-
-        result = np.empty(s_flat.size)
-        for i in range(s_flat.size):
-            xi = self.xi_s_smu(np.array([s_flat[i]]), np.array([mu_flat[i]]))
-            result[i] = xi[0, 0]
-        return result.reshape(shape)
+        shape = np.broadcast_shapes(s_perp.shape, s_par.shape)
+        sp = np.abs(np.broadcast_to(s_perp, shape).ravel())
+        sl = np.ascontiguousarray(np.broadcast_to(s_par, shape).ravel())
+        return (self._integrate(sp, sl) - 1.0).reshape(shape)
 
     def multipoles(self, s_array, ell_max=4):
         """Compute multipoles xi_0(s), xi_2(s), xi_4(s).
