@@ -78,8 +78,12 @@
 > `xi`, `"rise"` for the still-rising velocity variances, `"edge"` for the mean
 > infall and dimensionless shape moments.
 >
-> **Repo hygiene.** Byte-compiled files and the skew-t `.npz` cache are no
-> longer tracked (`.gitignore` added); the cache regenerates on first use.
+> **Repo hygiene.** Byte-compiled files are no longer tracked (`.gitignore`
+> added). The pre-built skew-t parameter table `liulu/data/skewt_param_table.npz`
+> **is** tracked and ships with the package (so first use needs no ~2-minute
+> rebuild and read-only installs work); it regenerates automatically -- with an
+> atomic, concurrency-safe write -- only for non-default table grids or a
+> version bump of `_SKEWT_TABLE_VERSION`.
 
 ## 1. Scientific Scope
 

@@ -265,17 +265,32 @@ class _SkewTParamTable:
         cache_path = None
 
         if cache_dir is not None:
-            os.makedirs(cache_dir, exist_ok=True)
             cache_path = os.path.join(cache_dir, "skewt_param_table.npz")
+            try:
+                os.makedirs(cache_dir, exist_ok=True)
+            except OSError as exc:
+                # e.g. package installed read-only: degrade to in-memory
+                warnings.warn(
+                    f"skew-t parameter table cache directory {cache_dir!r} "
+                    f"is not writable ({exc}); the table will be rebuilt in "
+                    f"memory each session.", RuntimeWarning)
+                cache_path = None
 
-            if os.path.isfile(cache_path):
-                cached = np.load(cache_path)
-                if (int(cached.get("version", 0)) == _SKEWT_TABLE_VERSION
-                        and np.array_equal(cached["g1"], g1_arr)
-                        and np.array_equal(cached["g2"], g2_arr)):
-                    alpha_tab = cached["alpha"]
-                    nu_tab = cached["nu"]
-                    loaded = True
+            if cache_path is not None and os.path.isfile(cache_path):
+                try:
+                    with np.load(cache_path) as cached:
+                        if (int(cached.get("version", 0)) == _SKEWT_TABLE_VERSION
+                                and np.array_equal(cached["g1"], g1_arr)
+                                and np.array_equal(cached["g2"], g2_arr)):
+                            alpha_tab = cached["alpha"]
+                            nu_tab = cached["nu"]
+                            loaded = True
+                except Exception as exc:
+                    # a truncated / corrupt cache (e.g. from an interrupted
+                    # writer) must trigger a rebuild, never a crash
+                    warnings.warn(
+                        f"skew-t parameter table cache {cache_path!r} is "
+                        f"unreadable ({exc}); rebuilding.", RuntimeWarning)
 
         if not loaded:
             with warnings.catch_warnings():
@@ -283,9 +298,29 @@ class _SkewTParamTable:
                 alpha_tab, nu_tab = _build_skewt_grid(g1_arr, g2_arr)
 
             if cache_path is not None:
-                np.savez(cache_path, g1=g1_arr, g2=g2_arr,
-                         alpha=alpha_tab, nu=nu_tab,
-                         version=_SKEWT_TABLE_VERSION)
+                # Atomic publish: write to a per-process temp file, then
+                # os.replace. Concurrent builders (e.g. a SLURM array all
+                # missing the cache) each publish a complete file and the
+                # last writer wins; readers never see a partial .npz.
+                tmp_path = None
+                try:
+                    import tempfile
+                    fd, tmp_path = tempfile.mkstemp(
+                        dir=cache_dir, suffix=".npz.tmp")
+                    with os.fdopen(fd, "wb") as fh:
+                        np.savez(fh, g1=g1_arr, g2=g2_arr,
+                                 alpha=alpha_tab, nu=nu_tab,
+                                 version=_SKEWT_TABLE_VERSION)
+                    os.replace(tmp_path, cache_path)
+                    tmp_path = None
+                except OSError as exc:
+                    warnings.warn(
+                        f"could not write skew-t parameter table cache to "
+                        f"{cache_path!r} ({exc}); continuing without cache.",
+                        RuntimeWarning)
+                finally:
+                    if tmp_path is not None and os.path.exists(tmp_path):
+                        os.unlink(tmp_path)
 
         self._alpha = RegularGridInterpolator(
             (g1_arr, g2_arr), alpha_tab, method='linear',

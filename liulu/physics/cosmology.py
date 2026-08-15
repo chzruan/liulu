@@ -18,11 +18,19 @@ class Cosmology(FlatLambdaCDM):
         Hubble constant in km/s/Mpc.
     z : float
         Redshift of evaluation.
+    gamma_growth : float, optional
+        Growth index gamma in ``f = Omega_m(z)**gamma`` (Linder 2005).
+        Default 0.55 (GR/LCDM, ~0.2% accurate). Override for
+        modified-gravity growth (e.g. ~0.42-0.46 for scalar-tensor /
+        f(R)-like enhancement); note the true MG growth rate is generally
+        scale-dependent, so a single gamma is itself an approximation.
     """
 
-    def __init__(self, Om0: float, H0: float, z: float, **kwargs):
+    def __init__(self, Om0: float, H0: float, z: float,
+                 gamma_growth: float = 0.55, **kwargs):
         super().__init__(H0=H0, Om0=Om0, **kwargs)
         self.z = z
+        self.gamma_growth = float(gamma_growth)
 
     @property
     def a(self) -> float:
@@ -46,15 +54,18 @@ class Cosmology(FlatLambdaCDM):
     def f(self) -> float:
         """Linear growth rate f = d ln D / d ln a.
 
-        Uses the approximation f ~ Omega_m(z)^0.55 (Linder 2005).
+        Uses the approximation f ~ Omega_m(z)**gamma_growth (Linder 2005);
+        gamma_growth defaults to 0.55 (GR/LCDM, ~0.2% accurate) and can be
+        overridden at construction for modified-gravity growth.
         """
         Omz = self.Om0 * (1 + self.z)**3 / self.efunc(self.z)**2
-        return Omz**0.55
+        return Omz**self.gamma_growth
 
     def D(self) -> float:
         """Linear growth factor D(z), normalised to D(0) = 1.
 
-        Uses the Carroll, Press & Turner (1992) fitting formula.
+        Uses the Carroll, Press & Turner (1992) fitting formula
+        (~1-2% accurate for LCDM; not valid for modified gravity).
         """
         def _growth_unnorm(Om, Ode):
             return (5.0 / 2.0) * Om / (

@@ -253,3 +253,36 @@ class TestTopLevelExports:
                      "GeneralizedHyperbolicPDF", "TabulatedGHPDF",
                      "extend_table"):
             assert hasattr(liulu, name), name
+
+
+class TestWedges:
+    """Wedge averages must equal the Legendre reconstruction from the
+    multipoles when the anisotropy is (near-)band-limited to ell <= 4 --
+    true in the small-dispersion coherent-infall limit."""
+
+    @staticmethod
+    def _legendre_wedge_mean(mu1, mu2):
+        # analytic wedge averages of L0, L2, L4 over [mu1, mu2]
+        def i2(m):
+            return (m ** 3 - m) / 2.0
+        def i4(m):
+            return (7.0 * m ** 5 - 10.0 * m ** 3 + 3.0 * m) / 8.0
+        dmu = mu2 - mu1
+        return 1.0, (i2(mu2) - i2(mu1)) / dmu, (i4(mu2) - i4(mu1)) / dmu
+
+    def test_wedges_match_multipole_reconstruction(self):
+        cosmo = Cosmology(Om0=0.3, H0=70.0, z=0.5)
+        f, aH = cosmo.f(), cosmo.aH()
+        xi_real = PowerLawXi(r0=5.0, gamma=1.8)
+        moments = SimpleMoments(f, aH, xi_real, sigma_v=30.0)
+        model = StreamingModel(xi_real, GaussianPDF(moments), aH=aH,
+                               n_y=800, n_mu=60)
+
+        s = np.array([40.0, 60.0])
+        mp = model.multipoles(s, ell_max=4)
+        wedges = model.wedges(s, [(0.0, 0.5), (0.5, 1.0)])
+
+        for (mu1, mu2), got in zip([(0.0, 0.5), (0.5, 1.0)], wedges):
+            w0, w2, w4 = self._legendre_wedge_mean(mu1, mu2)
+            expect = w0 * mp[0] + w2 * mp[2] + w4 * mp[4]
+            np.testing.assert_allclose(got, expect, rtol=2e-3)
