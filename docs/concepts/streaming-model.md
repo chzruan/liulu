@@ -33,11 +33,17 @@ uses the symmetry $\mathcal{P}(v\mid\mu) = \mathcal{P}(-v\mid-\mu)$ to fold the
 sign into $v_\text{los}$. Callers passing $r_\parallel$ to a `VelocityPDF`
 directly must therefore pass $|y|$.
 
-The integration range is $y \in [-y_\text{max}, y_\text{max}]$; choose
-$y_\text{max}$ large enough that the integrand has decayed (it must exceed the
-largest $r$ the integrand samples, i.e. $\sqrt{s_{\perp,\max}^2 +
-y_\text{max}^2}$ should cover where $\xi$ and the velocity dispersions are
-non-negligible).
+The integration domain follows the integrand: for every $(s_\perp, s_\parallel)$
+point it is $y \in [\min(0, s_\parallel) - y_\text{pad},\;
+\max(0, s_\parallel) + y_\text{pad}]$, which always covers the two features of
+the integrand — the $(1+\xi)$ peak at $y \sim 0$ and the velocity-PDF peak at
+$y \sim s_\parallel$ — with a margin `y_pad` (default 60 Mpc/$h$; it must exceed
+the PDF's LOS reach, several $\sigma_v/aH$, with ~8–10$\sigma$ advisable for
+heavy-tailed PDFs). No $s_\parallel$ can silently run off the end of a fixed
+grid. Two runtime diagnostics guard the domain: a `RuntimeWarning` when the
+integrand has not decayed at the domain edge (raise `y_pad`), and one when an
+explicit `y_max` cap excludes the PDF peak entirely (`y_max` defaults to
+`None`, no cap — recommended).
 
 ## Multipoles
 
@@ -52,11 +58,12 @@ quadrature in $\mu$ (`n_mu` nodes). The monopole $\xi_0$, quadrupole $\xi_2$ and
 hexadecapole $\xi_4$ are returned.
 
 !!! note "Resolution knobs"
-    `n_y` (LOS quadrature points per half-interval) and `n_mu` (Legendre nodes)
-    control accuracy vs cost. Defaults are `n_y=600`, `n_mu=100`. The
-    Fingers-of-God dip in $\xi_2$ at $s\sim3$–$5\,\mathrm{Mpc}/h$ is sensitive to
-    the LOS resolution: do not drop `n_y` below ~300 or the dip is under-resolved
-    and any downstream fit/objective is biased.
+    `n_y` (LOS quadrature points per half of the integration domain, `2*n_y`
+    total per point) and `n_mu` (Legendre nodes) control accuracy vs cost.
+    Defaults are `n_y=600`, `n_mu=100`. The Fingers-of-God dip in $\xi_2$ at
+    $s\sim3$–$5\,\mathrm{Mpc}/h$ is sensitive to the LOS resolution: do not
+    drop `n_y` below ~300 (the model warns if you do) or the dip is
+    under-resolved and any downstream fit/objective is biased.
 
 ## What you supply
 

@@ -44,7 +44,7 @@ xi_real = TabulatedXi(r_table=r, xi_table=xi)                  # measured xi(r)
 moments = TabulatedMoments(r_table=r, v_r=v_r,                 # pairwise v moments
                            sigma_r=sigma_r, sigma_t=sigma_t,
                            gamma_r=gamma_r, kappa_r=kappa_r, kappa_t=kappa_t)
-model = StreamingModel(xi_real, NIGPDF(moments), aH=aH, y_max=120.0)
+model = StreamingModel(xi_real, NIGPDF(moments), aH=aH)
 
 s = np.geomspace(1, 50, 19)
 xi0, _, xi2, _, xi4 = model.multipoles(s, ell_max=4)

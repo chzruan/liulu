@@ -10,20 +10,25 @@ on the prediction — this page covers the choices and the safe defaults.
 [`TabulatedXi(r_table, xi_table, interpolator=None, tail="zero")`](../api/physics.md#tabulatedxi)
 interpolates a measured/theoretical $\xi(r)$.
 
-- **Default interpolator: log–log** (linear in $\log\xi$ vs $\log r$). $\xi(r)$
-  is steeply falling and approximately power-law on these scales, so log–log is
-  near-exact, whereas the older log-linear scheme overestimates the convex curve
-  between bins and biased the model **monopole** high by ~1.4%. log–log falls
-  back to log-linear wherever $\xi \le 0$.
+- **Default interpolator: hybrid power-law.** Across table intervals where both
+  $\xi$ values are positive it is linear in $\log\xi$ vs $\log r$ — $\xi(r)$ is
+  steeply falling and approximately power-law there, so this is near-exact,
+  whereas the older log-linear scheme overestimated the convex curve between
+  bins and biased the model **monopole** high by ~1.4%. Across any interval
+  touching $\xi \le 0$ it switches to linear in $\xi$ (vs $\log r$), so
+  tabulated **negative** values (the post-BAO regime, halo-exclusion dips) are
+  reproduced exactly at the nodes and bridged with the correct sign — never
+  discarded or replaced by a positive power law.
 - **Out-of-range policy:** constant (edge) extrapolation below $r_\min$ (so the
   $[1+\xi]$ streaming weight keeps clustering on small scales). Above $r_\max$,
   the `tail` argument selects the behaviour:
     - `tail="zero"` (default) — $\xi\to0$;
-    - `tail="power"` — continue the power law of the last tabulated points
-      (slope clamped weakly negative so it cannot grow).
+    - `tail="power"` — continue the power law of the trailing consistent-sign
+      points (slope clamped weakly falling so it cannot grow; a table ending
+      negative gets a decaying *negative* tail, $\xi\to0^-$).
 - **Use `tail="power"` when your table is short** relative to
-  $\sqrt{s_{\perp,\max}^2 + y_\text{max}^2}$ (the largest $r$ the integral
-  samples). A hard $\xi\to0$ truncation there discards real large-scale power and
+  $\sqrt{s_{\perp,\max}^2 + (|s_\parallel|_{\max} + y_\text{pad})^2}$ (the
+  largest $r$ the integral samples). A hard $\xi\to0$ truncation there discards real large-scale power and
   biases the **quadrupole** at the largest separations (it left $\xi_2$ ~3% /
   3$\sigma$ high at $s\approx45\,h^{-1}$Mpc against high-S/N halos).
 

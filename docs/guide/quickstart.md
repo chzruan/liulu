@@ -52,7 +52,7 @@ converts them to the canonical central moments `c_ij` internally (see
 ## 3. Choose a PDF and run
 
 ```python
-model = StreamingModel(xi_real, NIGPDF(moments), aH=aH, y_max=120.0)
+model = StreamingModel(xi_real, NIGPDF(moments), aH=aH)
 
 s = np.geomspace(1.0, 50.0, 19)
 mp = model.multipoles(s, ell_max=4)   # dict {0: xi0(s), 2: xi2(s), 4: xi4(s)}
@@ -87,7 +87,7 @@ The PDF is a drop-in component — compare models by swapping the one line:
 
 ```python
 for pdf in (GaussianPDF(moments), SkewTPDF(moments), NIGPDF(moments)):
-    xi2 = StreamingModel(xi_real, pdf, aH=aH, y_max=120.0).multipoles(s, ell_max=4)[2]
+    xi2 = StreamingModel(xi_real, pdf, aH=aH).multipoles(s, ell_max=4)[2]
     print(type(pdf).__name__, (s**2 * xi2)[:5])
 ```
 

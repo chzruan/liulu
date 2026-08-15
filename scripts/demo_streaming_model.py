@@ -24,7 +24,7 @@ mom_file = f"{DATA}/velmom_LOWZ-13.5-13.7_cc_cos0_z0.25.csv"
 xis_file = f"{DATA}/xi-S024-cc_LOWZ-13.5-13.7_cos0_z0.25.dat"
 
 # ── numerics ─────────────────────────────────────────────────────────
-Y_MAX = 150.0   # LOS integration limit, Mpc/h (StreamingModel default)
+Y_PAD = 60.0    # LOS integration margin y_pad, Mpc/h (StreamingModel default)
 
 
 # Tabulated inputs are extended onto the integral's r range with the shared
@@ -45,9 +45,10 @@ xi0_ref, xi2_ref, xi4_ref = xis_data[:, 1], xis_data[:, 2], xis_data[:, 3]
 xi0_err, xi2_err, xi4_err = xis_data[:, 4], xis_data[:, 5], xis_data[:, 6]
 
 # r range the streaming integral probes: r = sqrt(s_perp^2 + y^2), with
-# s_perp <= s_max and |y| in (0, Y_MAX]. Extend tables to span it (+2% margin).
+# s_perp <= s_max and y in [min(0, s_par) - Y_PAD, s_par + Y_PAD].
+# Extend tables to span it (+2% margin).
 r_lo = 1e-3
-r_hi = 1.02 * np.sqrt(s_ref.max() ** 2 + Y_MAX ** 2)
+r_hi = 1.02 * np.sqrt(s_ref.max() ** 2 + (s_ref.max() + Y_PAD) ** 2)
 
 # ── load real-space xi(r): power-law tail above r_max (edge below r_min) ─
 xi_data = np.loadtxt(xi_file, skiprows=1)
@@ -91,19 +92,19 @@ moments = TabulatedMoments(
 
 # ── Gaussian streaming model ────────────────────────────────────────
 print("Computing Gaussian streaming model ...")
-gauss_model = StreamingModel(xi_real, GaussianPDF(moments), aH=aH, y_max=Y_MAX)
+gauss_model = StreamingModel(xi_real, GaussianPDF(moments), aH=aH)
 gauss = gauss_model.multipoles(s_ref, ell_max=4)
 print("  Done.")
 
 # ── Skew-t streaming model ───────────────────────────────────────────
 print("Computing skew-t streaming model ...")
-skewt_model = StreamingModel(xi_real, SkewTPDF(moments), aH=aH, y_max=Y_MAX)
+skewt_model = StreamingModel(xi_real, SkewTPDF(moments), aH=aH)
 skewt = skewt_model.multipoles(s_ref, ell_max=4)
 print("  Done.")
 
 # ── NIG / generalised-hyperbolic streaming model (recommended default) ─
 print("Computing NIG (generalised-hyperbolic) streaming model ...")
-nig_model = StreamingModel(xi_real, NIGPDF(moments), aH=aH, y_max=Y_MAX)
+nig_model = StreamingModel(xi_real, NIGPDF(moments), aH=aH)
 nig = nig_model.multipoles(s_ref, ell_max=4)
 print("  Done.")
 

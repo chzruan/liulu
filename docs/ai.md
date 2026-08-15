@@ -46,18 +46,40 @@ and multipoles $\xi_0,\xi_2,\xi_4$. Entry point: `from liulu import StreamingMod
   `numerics.binning.pair_weighted_centres`), not the geometric centre (~−2%
   on steep $\xi$). The two artefacts *cancelled* on the DEGRACE grids —
   a sub-percent match can be two ~2% bugs hiding each other.
-- **`n_y >= 300`** in `StreamingModel`. Below that the Fingers-of-God dip in
-  $\xi_2$ ($s\sim3$–$5$) is under-resolved and any fit/objective on it is biased.
-- **`TabulatedXi` defaults to log–log** interpolation (near-exact for power-law
-  $\xi$); log-linear overestimates the convex curve and biased the monopole
-  ~1.4% high. Falls back to log-linear where $\xi\le0$.
+- **The LOS integration domain follows $s_\parallel$**:
+  $y \in [\min(0,s_\parallel)-y_\text{pad},\, \max(0,s_\parallel)+y_\text{pad}]$
+  per point (`y_pad` default 60 Mpc/$h$, must exceed several $\sigma_v/aH$;
+  `y_max` is an optional cap, default `None` — recommended). The model **warns**
+  when the integrand has not decayed at the domain edge, or when a `y_max` cap
+  excludes the velocity-PDF peak at $y \sim s_\parallel$ (results there are
+  invalid). Before this scheme, a fixed $\pm y_\text{max}$ grid silently biased
+  $\xi^s$ for $s_\parallel$ within a few $\sigma_v/aH$ of $y_\text{max}$.
+- **`n_y >= 300`** in `StreamingModel` (the model warns below that). `n_y` is
+  per half of the domain (`2*n_y` nodes per point). Below ~300 the
+  Fingers-of-God dip in $\xi_2$ ($s\sim3$–$5$) is under-resolved and any
+  fit/objective on it is biased.
+- **`TabulatedXi` uses hybrid power-law interpolation**: log–log across table
+  intervals where both $\xi$ values are positive (near-exact for power-law
+  $\xi$; log-linear overestimated the convex curve and biased the monopole
+  ~1.4% high), and **linear in $\xi$** (vs $\log r$) across any interval
+  touching $\xi \le 0$ — tabulated negative values (post-BAO, halo exclusion)
+  are honoured exactly, never bridged over or zeroed.
 - **Above $r_\max$, `TabulatedXi(tail=...)`**: `"zero"` (default, $\xi\to0$) or
-  `"power"` (power-law continuation, slope clamped negative). Use `"power"` for
-  tables short vs the integral's $r$ reach $\sqrt{s_{\perp,\max}^2+y_\text{max}^2}$
-  — a hard $\xi\to0$ truncation biases the large-$s$ **quadrupole** (~3% / 3σ at
+  `"power"` (continues the trailing consistent-sign power law, slope clamped
+  falling; a table ending negative gets a decaying *negative* tail
+  $\xi\to0^-$). Use `"power"` for tables short vs the integral's $r$ reach
+  $\sqrt{s_{\perp,\max}^2+(|s_\parallel|_{\max}+y_\text{pad})^2}$ — a hard
+  $\xi\to0$ truncation biases the large-$s$ **quadrupole** (~3% / 3σ at
   $s\approx45$). Feed streaming-model inputs through
   `numerics.extrapolation.extend_table` (`"power"` for $\xi$, `"rise"` for the
   still-rising velocity variances, `"edge"` for mean infall + shape moments).
+- **Four-moment PDFs expose `fallback_fraction`** (skew-t/GH/NIG): the fraction
+  of density evaluations that silently fell back to a simpler shape (Gaussian;
+  NIG for `TabulatedGHPDF`) because the four-moment match was infeasible.
+  Check it after a run — a non-negligible value means part of the model is not
+  the nominal distribution. A **non-positive projected variance now raises**
+  (it used to return $P=0$, silently deleting pairs), and `mu` outside
+  $[-1,1]$ beyond rounding raises instead of yielding NaN.
 - **Moments edge-extrapolate below $r_\min$** so dispersions plateau; a zero
   variance would collapse the PDF to a delta and silently drop pairs.
 - **Skew-t** caches its $(\gamma_1,\gamma_2)\to(\alpha,\nu)$ table at
