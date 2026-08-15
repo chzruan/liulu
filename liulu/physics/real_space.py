@@ -26,10 +26,22 @@ class TabulatedXi(RealSpaceCorrelation):
     tail : {"zero", "power"}, optional
         Large-r extrapolation above the last tabulated point (ignored when a
         custom ``interpolator`` is given). ``"zero"`` (default) sets
-        ``xi -> 0``; ``"power"`` continues the power law of the last few points.
+        ``xi -> 0``; ``"power"`` continues the power law of the trailing
+        consistent-sign points -- for a table ending in the negative
+        post-BAO regime this is a decaying *negative* tail (``xi -> 0^-``).
         A short table fed straight to the streaming model should use
         ``tail="power"``: the integral probes r well beyond the table, and a
         hard ``xi -> 0`` truncation biases the large-separation quadrupole.
+
+    Notes
+    -----
+    Interpolation is the hybrid :func:`~liulu.numerics.interpolation.loglog_interp`:
+    linear in (log r, log xi) across intervals where both tabulated values are
+    positive (exact for power laws), and linear in (log r, xi) across any
+    interval touching ``xi <= 0`` -- so tabulated negative values (BAO zero
+    crossing, halo-exclusion dip) are honoured exactly, never bridged over or
+    zeroed. The streaming integral needs ``xi`` bounded as ``r -> 0``; the
+    constant edge fill below ``r_min`` guarantees this for tabulated input.
     """
 
     def __init__(self, r_table, xi_table, interpolator=None, tail="zero"):
@@ -42,13 +54,14 @@ class TabulatedXi(RealSpaceCorrelation):
             self._interp = interpolator(self._r, self._xi)
         else:
             from ..numerics.interpolation import loglog_interp
-            # Power-law (log-log) interpolation: xi(r) is steeply falling and
-            # ~power-law, so log-log is near-exact and avoids the convex
-            # overestimate of log-linear (which biased the model monopole ~1.4%
-            # high). Constant (edge) extrapolation below r_min keeps clustering
-            # on small scales; above r_max, xi -> 0 (tail="zero") or a power-law
-            # continuation (tail="power"). log-log falls back to log-linear
-            # where xi is non-positive.
+            # Hybrid power-law interpolation: log-log across positive-positive
+            # intervals (near-exact for the steeply falling xi; avoids the
+            # convex overestimate of log-linear, which biased the model
+            # monopole ~1.4% high) and linear-in-xi across any interval with a
+            # non-positive value, so measured negative xi is honoured. Constant
+            # (edge) extrapolation below r_min keeps clustering on small
+            # scales; above r_max, xi -> 0 (tail="zero") or a sign-aware
+            # power-law continuation (tail="power").
             high = "power" if tail == "power" else 0.0
             self._interp = loglog_interp(
                 self._r, self._xi, fill_value=("edge", high),

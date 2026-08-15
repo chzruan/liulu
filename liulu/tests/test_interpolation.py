@@ -128,10 +128,20 @@ class TestLogLogInterp:
         assert f(0.3)[0] == pytest.approx(5.0)     # below -> edge
         assert f(50.0)[0] == pytest.approx(0.0)    # above -> zero
 
-    def test_falls_back_on_nonpositive(self):
+    def test_honours_nonpositive_values(self):
+        # Hybrid rule: log-log only across positive-positive intervals; any
+        # interval touching xi<=0 is linear in (log r, xi). Node values exact.
         r = np.array([1.0, 2.0, 5.0, 10.0]); xi = np.array([5.0, 2.0, -0.1, 0.05])
         f = loglog_interp(r, xi, fill_value=("edge", 0.0), warn=False)
-        assert np.all(np.isfinite(f(np.array([1.5, 3.0, 8.0]))))   # robust to xi<=0
+        assert f(5.0)[0] == pytest.approx(-0.1, rel=1e-12)         # node exact
+        w = (np.log(3.0) - np.log(2.0)) / (np.log(5.0) - np.log(2.0))
+        assert f(3.0)[0] == pytest.approx(2.0 + w * (-0.1 - 2.0), rel=1e-12)
+        w = (np.log(8.0) - np.log(5.0)) / (np.log(10.0) - np.log(5.0))
+        assert f(8.0)[0] == pytest.approx(-0.1 + w * (0.05 + 0.1), rel=1e-12)
+        # positive-positive interval still log-log (power-law exact)
+        w = np.log(1.5) / np.log(2.0)
+        expect = np.exp(np.log(5.0) + w * (np.log(2.0) - np.log(5.0)))
+        assert f(1.5)[0] == pytest.approx(expect, rel=1e-12)
 
     def test_power_tail_continues_power_law(self):
         # a pure power law extrapolated above r_max stays exact with tail="power"
@@ -158,11 +168,21 @@ class TestLogLogInterp:
         with pytest.raises(ValueError, match="above-fill"):
             loglog_interp(r, xi, fill_value=("edge", "powr"), warn=False)
 
-    def test_power_with_few_positive_points_warns_and_uses_edge(self):
-        r = np.array([1.0, 2.0, 5.0, 10.0]); xi = np.array([5.0, -2.0, -0.5, -0.1])
+    def test_power_with_inconsistent_trailing_sign_warns_and_uses_edge(self):
+        # y[-1] > 0 but y[-2] < 0: trailing consistent-sign run has one point,
+        # too short for a power-law fit -> degrade to edge, announced.
+        r = np.array([1.0, 2.0, 5.0, 10.0]); xi = np.array([5.0, 2.0, -1.0, 0.1])
         with pytest.warns(RuntimeWarning, match="power-law tail requested"):
             f = loglog_interp(r, xi, fill_value=("edge", "power"), warn=False)
-        assert np.all(np.isfinite(f(np.array([20.0]))))
+        assert f(20.0)[0] == pytest.approx(0.1)   # edge value
+
+    def test_power_tail_from_negative_ending_table(self):
+        # a table ending negative gets a DECAYING NEGATIVE tail (xi -> 0^-),
+        # exact for a negative power law
+        r = np.geomspace(1.0, 10.0, 8); xi = -3.0 * r ** -1.8
+        f = loglog_interp(r, xi, fill_value=("edge", "power"), warn=False)
+        rq = np.array([20.0, 50.0, 130.0])
+        np.testing.assert_allclose(f(rq), -3.0 * rq ** -1.8, rtol=1e-6)
 
     def test_warning_describes_power_tail(self):
         r = np.geomspace(1.0, 10.0, 6); xi = 2.0 * r ** -1.6
@@ -182,3 +202,46 @@ class TestTabulatedXiPowerTail:
             warnings.simplefilter("ignore")
             assert xi_pow(np.array([50.0]))[0] == pytest.approx(3.0 * 50.0 ** -1.8, rel=1e-6)
             assert xi_zero(np.array([50.0]))[0] == pytest.approx(0.0)
+
+
+class TestTabulatedXiNegativeRegion:
+    """Regression for the silent-discard bug: in-range negative xi (post-BAO,
+    halo exclusion) must be returned as tabulated, with the correct sign --
+    previously the default interpolation bridged over or zeroed it."""
+
+    def _bao_like(self):
+        # crosses zero at r = 140, negative beyond; nodes every 10 Mpc/h
+        r = np.linspace(100.0, 200.0, 11)
+        xi = 1e-3 * (140.0 - r) / 40.0
+        return r, xi
+
+    def test_default_keeps_in_range_negative_values(self):
+        r, xi = self._bao_like()
+        model = TabulatedXi(r, xi)                      # default tail="zero"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            assert model(np.array([150.0]))[0] == pytest.approx(xi[r == 150.0][0], rel=1e-12)
+            assert model(np.array([190.0]))[0] == pytest.approx(xi[r == 190.0][0], rel=1e-12)
+            assert model(np.array([155.0]))[0] < 0      # between nodes: still negative
+
+    def test_power_tail_decays_negative_beyond_table(self):
+        r, xi = self._bao_like()
+        model = TabulatedXi(r, xi, tail="power")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            v = model(np.array([250.0, 400.0]))
+        assert np.all(v < 0)                            # stays negative ...
+        assert np.all(np.abs(v) <= abs(xi[-1]) + 1e-15)  # ... and decays toward 0
+
+    def test_leading_negative_values_interpolated_not_frozen(self):
+        # halo-exclusion-like dip at small r: in-range values interpolated,
+        # only queries below r_min get the edge fill
+        r = np.array([0.5, 1.0, 2.0, 5.0])
+        xi = np.array([-0.8, -0.2, 3.0, 1.0])
+        model = TabulatedXi(r, xi)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            assert model(np.array([1.0]))[0] == pytest.approx(-0.2, rel=1e-12)
+            w = (np.log(0.7) - np.log(0.5)) / (np.log(1.0) - np.log(0.5))
+            assert model(np.array([0.7]))[0] == pytest.approx(-0.8 + w * 0.6, rel=1e-12)
+            assert model(np.array([0.3]))[0] == pytest.approx(-0.8)  # below r_min: edge
