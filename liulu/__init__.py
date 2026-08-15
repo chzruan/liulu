@@ -7,5 +7,29 @@ Implements the streaming model (Scoccimarro 2004; Reid & White 2011):
 """
 
 from .model import StreamingModel
+from .physics.cosmology import Cosmology
+from .physics.real_space import TabulatedXi, LinearTheoryXi, HalofitXi
+from .physics.pairwise_velocity import TabulatedMoments
+from .physics.velocity_pdf import (
+    GaussianPDF,
+    SkewTPDF,
+    NIGPDF,
+    GeneralizedHyperbolicPDF,
+    TabulatedGHPDF,
+)
+from .numerics.extrapolation import extend_table
 
-__all__ = ["StreamingModel"]
+__all__ = [
+    "StreamingModel",
+    "Cosmology",
+    "TabulatedXi",
+    "LinearTheoryXi",
+    "HalofitXi",
+    "TabulatedMoments",
+    "GaussianPDF",
+    "SkewTPDF",
+    "NIGPDF",
+    "GeneralizedHyperbolicPDF",
+    "TabulatedGHPDF",
+    "extend_table",
+]

@@ -42,13 +42,17 @@ class TestPairWeightedCentres:
 
 class TestMultipolesBinned:
     def _model(self):
+        import warnings
         r = np.geomspace(0.1, 200.0, 120)
         xi = TabulatedXi(r, 20.0 * r ** -1.8, tail="power")
         mom = TabulatedMoments(
             r_table=r, v_r=np.full(r.size, -100.0),
             sigma_r=np.full(r.size, 300.0), sigma_t=np.full(r.size, 250.0))
-        return StreamingModel(xi, GaussianPDF(mom), aH=92.0,
-                              y_max=30.0, n_y=100, n_mu=20)
+        with warnings.catch_warnings():
+            # deliberately coarse n_y (smooth Gaussian case, cheap test)
+            warnings.simplefilter("ignore", RuntimeWarning)
+            return StreamingModel(xi, GaussianPDF(mom), aH=92.0,
+                                  y_max=30.0, n_y=100, n_mu=20)
 
     def test_matches_fine_grid_average(self):
         model = self._model()

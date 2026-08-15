@@ -22,6 +22,23 @@ from .base import VelocityPDF, PairwiseVelocityMoments
 from .los_projection import project_to_los
 
 
+def _require_positive_variance(c2, cls_name):
+    """Refuse a non-positive projected LOS variance.
+
+    Returning P = 0 there (the old behaviour) silently deleted those pairs
+    from the streaming integral -- a hidden bias, not a model choice.
+    """
+    c2 = np.asarray(c2)
+    if not np.all(c2 > 0):
+        n_bad = int(np.count_nonzero(~(c2 > 0)))
+        raise ValueError(
+            f"{cls_name}: projected LOS velocity variance is <= 0 at {n_bad} "
+            f"of {c2.size} evaluation points (min c2 = {np.min(c2):.6g} "
+            f"(km/s)^2). A vanishing variance would silently drop these pairs "
+            f"from the streaming integral; check the dispersion tables (and "
+            f"their extrapolation) feeding PairwiseVelocityMoments.")
+
+
 # ─── Gaussian ─────────────────────────────────────────────────────────
 
 class GaussianPDF(VelocityPDF):
@@ -40,11 +57,10 @@ class GaussianPDF(VelocityPDF):
     def __call__(self, v_los, r_perp, r_par):
         mean = self._mean_los(r_perp, r_par)
         var = self._c2_los(r_perp, r_par)
-        safe_var = np.where(var > 0, var, 1.0)
-        inv_sigma = 1.0 / np.sqrt(safe_var)
+        _require_positive_variance(var, "GaussianPDF")
+        inv_sigma = 1.0 / np.sqrt(var)
         z = (v_los - mean) * inv_sigma
-        pdf = np.exp(-0.5 * z * z) * inv_sigma / np.sqrt(2.0 * np.pi)
-        return np.where(var > 0, pdf, 0.0)
+        return np.exp(-0.5 * z * z) * inv_sigma / np.sqrt(2.0 * np.pi)
 
 
 # ─── Skew-t ───────────────────────────────────────────────────────────
@@ -273,10 +289,10 @@ class SkewTPDF(VelocityPDF):
         c3 = self._c3_los(r_perp, r_par)
         c4 = self._c4_los(r_perp, r_par)
 
-        std = np.sqrt(np.maximum(c2, 0.0))
-        safe_c2 = np.where(c2 > 0, c2, 1.0)
-        gamma1 = np.where(c2 > 0, c3 / safe_c2 ** 1.5, 0.0)
-        gamma2 = np.where(c2 > 0, c4 / safe_c2 ** 2 - 3.0, 0.0)
+        _require_positive_variance(c2, "SkewTPDF")
+        std = np.sqrt(c2)
+        gamma1 = c3 / c2 ** 1.5
+        gamma2 = c4 / c2 ** 2 - 3.0
         return mean, std, gamma1, gamma2
 
     def __call__(self, v_los, r_perp, r_par):
@@ -311,13 +327,12 @@ class SkewTPDF(VelocityPDF):
         # Gaussian fallback where the table had no valid solution
         bad = ~np.isfinite(result)
         if np.any(bad):
-            safe_std = np.where(std > 0, std, 1.0)
-            inv_s = 1.0 / safe_std
+            inv_s = 1.0 / std
             z = (v_los - mean) * inv_s
             gauss = np.exp(-0.5 * z * z) * inv_s / np.sqrt(2.0 * np.pi)
             result = np.where(bad, gauss, result)
 
-        return np.where(np.broadcast_to(std, out_shape) > 0, result, 0.0)
+        return np.broadcast_to(result, out_shape)
 
     # ── slow path: direct fsolve per point ────────────────────────────
 
@@ -330,8 +345,6 @@ class SkewTPDF(VelocityPDF):
         v_los = np.asarray(v_los, dtype=np.float64)
 
         if mean.size == 1:
-            if std.ravel()[0] <= 0:
-                return np.zeros_like(v_los)
             g1, g2 = gamma1.ravel()[0], gamma2.ravel()[0]
             if np.abs(g1) < 1e-8 and np.abs(g2) < 1e-4:
                 inv_s = 1.0 / std.ravel()[0]
@@ -358,9 +371,7 @@ class SkewTPDF(VelocityPDF):
             mask = inverse == uid
             m, s, g1, g2 = params[mask][0]
             v_sub = v_flat[mask]
-            if s <= 0:
-                result[mask] = 0.0
-            elif np.abs(g1) < 1e-8 and np.abs(g2) < 1e-4:
+            if np.abs(g1) < 1e-8 and np.abs(g2) < 1e-4:
                 inv_s = 1.0 / s
                 z = (v_sub - m) * inv_s
                 result[mask] = np.exp(-0.5 * z * z) * inv_s / np.sqrt(2.0 * np.pi)
@@ -569,9 +580,9 @@ class GeneralizedHyperbolicPDF(VelocityPDF):
         c2 = self._c2_los(r_perp, r_par)
         c3 = self._c3_los(r_perp, r_par)
         c4 = self._c4_los(r_perp, r_par)
-        safe = np.where(c2 > 0, c2, 1.0)
-        g1 = np.where(c2 > 0, c3 / safe ** 1.5, 0.0)
-        g2 = np.where(c2 > 0, c4 / safe ** 2 - 3.0, 0.0)
+        _require_positive_variance(c2, type(self).__name__)
+        g1 = c3 / c2 ** 1.5
+        g2 = c4 / c2 ** 2 - 3.0
         return mean, c2, g1, g2
 
     def __call__(self, v_los, r_perp, r_par):
@@ -581,7 +592,7 @@ class GeneralizedHyperbolicPDF(VelocityPDF):
         c2 = np.atleast_1d(np.asarray(c2, dtype=np.float64))
         g1 = np.atleast_1d(np.asarray(g1, dtype=np.float64))
         g2 = np.atleast_1d(np.asarray(g2, dtype=np.float64))
-        std = np.sqrt(np.maximum(c2, 0.0))
+        std = np.sqrt(c2)
         out_shape = np.broadcast_shapes(v_los.shape, mean.shape)
 
         if callable(self.lam):
@@ -601,11 +612,10 @@ class GeneralizedHyperbolicPDF(VelocityPDF):
 
         bad = (~valid) | ~np.isfinite(p) | (p < 0)
         if np.any(bad):
-            safe_std = np.where(std > 0, std, 1.0)
-            z = (v_los - mean) / safe_std
-            gauss = np.exp(-0.5 * z * z) / (safe_std * np.sqrt(2.0 * np.pi))
+            z = (v_los - mean) / std
+            gauss = np.exp(-0.5 * z * z) / (std * np.sqrt(2.0 * np.pi))
             p = np.where(bad, gauss, p)
-        return np.where(np.broadcast_to(std, out_shape) > 0, p, 0.0)
+        return np.broadcast_to(p, out_shape)
 
 
 class NIGPDF(GeneralizedHyperbolicPDF):
@@ -724,9 +734,9 @@ class TabulatedGHPDF(VelocityPDF):
         c2 = self._c2_los(r_perp, r_par)
         c3 = self._c3_los(r_perp, r_par)
         c4 = self._c4_los(r_perp, r_par)
-        safe = np.where(c2 > 0, c2, 1.0)
-        g1 = np.where(c2 > 0, c3 / safe ** 1.5, 0.0)
-        g2 = np.where(c2 > 0, c4 / safe ** 2 - 3.0, 0.0)
+        _require_positive_variance(c2, "TabulatedGHPDF")
+        g1 = c3 / c2 ** 1.5
+        g2 = c4 / c2 ** 2 - 3.0
         return mean, c2, g1, g2
 
     def __call__(self, v_los, r_perp, r_par):
@@ -735,7 +745,7 @@ class TabulatedGHPDF(VelocityPDF):
         rpar = np.atleast_1d(np.asarray(r_par, dtype=np.float64))
         mean, c2, g1, g2 = self._los_moments(rp, rpar)
         mean, c2 = np.atleast_1d(mean), np.atleast_1d(c2)
-        std = np.sqrt(np.maximum(c2, 0.0))
+        std = np.sqrt(c2)
         out_shape = np.broadcast_shapes(v_los.shape, mean.shape)
 
         pts = np.stack([np.broadcast_arrays(rp, rpar)[0].ravel(),
@@ -761,4 +771,4 @@ class TabulatedGHPDF(VelocityPDF):
         if not np.all(good):
             p_nig = self._nig(v_los, rp, rpar)
             p = np.where(good, p, p_nig)
-        return np.where(np.broadcast_to(std, out_shape) > 0, p, 0.0)
+        return np.broadcast_to(p, out_shape)

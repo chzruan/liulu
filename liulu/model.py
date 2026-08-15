@@ -11,11 +11,20 @@ The integral over y (rather than v_los) follows the approach of
 gsm/streaming_integral/real2redshift.py.
 """
 
+import warnings
+
 import numpy as np
 from scipy.integrate import simpson
 from scipy.special import legendre
 
 from .physics.base import RealSpaceCorrelation, VelocityPDF
+
+# Relative truncation estimate above which the LOS integral warns that the
+# integrand has not decayed at the domain edge (see xi_s_smu).
+_TRUNCATION_WARN_REL = 1e-3
+
+# Below this the Fingers-of-God dip in xi_2 (s ~ 3-5 Mpc/h) is under-resolved.
+_N_Y_FLOOR = 300
 
 
 class StreamingModel:
@@ -24,17 +33,31 @@ class StreamingModel:
     Parameters
     ----------
     xi_real : RealSpaceCorrelation
-        Real-space correlation function xi(r).
+        Real-space correlation function xi(r). Must stay bounded as r -> 0
+        (guaranteed for TabulatedXi via its edge fill below r_min); an
+        unbounded xi ~ r^-gamma with gamma >= 1 makes the mu = +-1 line of
+        the integral ill-defined.
     velocity_pdf : VelocityPDF
         LOS pairwise velocity PDF, already constructed from moments.
     aH : float
         a * H(z) in km/s/(Mpc/h).
-    y_max : float
-        Integration limit for y (real-space parallel distance), Mpc/h.
+    y_max : float, optional
+        Hard cap on |y| (Mpc/h) for the LOS integration domain. Default
+        None (no cap; recommended -- the domain follows s_par, see
+        ``y_pad``). If set and it truncates where the integrand has not
+        decayed, ``xi_s_smu`` emits a RuntimeWarning.
     n_y : int
-        Number of quadrature points per half-interval for y integration.
+        Quadrature points per half of the LOS integration domain
+        (2 * n_y points total per (s, mu) evaluation).
     n_mu : int
         Number of mu points for multipole projection.
+    y_pad : float
+        Margin (Mpc/h) of the per-point integration domain
+        ``[min(0, s_par) - y_pad, max(0, s_par) + y_pad]`` beyond the two
+        integrand features (the (1+xi) peak at y ~ 0 and the velocity-PDF
+        peak at y ~ s_par). Must exceed the PDF's LOS reach: several
+        sigma_v / aH, with ~8-10 sigma advisable for the heavy-tailed
+        skew-t / NIG. The truncation warning fires when it is too small.
     """
 
     def __init__(
@@ -42,16 +65,28 @@ class StreamingModel:
         xi_real: RealSpaceCorrelation,
         velocity_pdf: VelocityPDF,
         aH: float,
-        y_max: float = 150.0,
+        y_max: float = None,
         n_y: int = 600,
         n_mu: int = 100,
+        y_pad: float = 60.0,
     ):
+        if y_max is not None and y_max <= 0:
+            raise ValueError(f"y_max must be positive or None, got {y_max}.")
+        if y_pad <= 0:
+            raise ValueError(f"y_pad must be positive, got {y_pad}.")
+        if n_y < _N_Y_FLOOR:
+            warnings.warn(
+                f"StreamingModel: n_y={n_y} < {_N_Y_FLOOR}; the Fingers-of-God "
+                f"dip in xi_2 (s ~ 3-5 Mpc/h) is under-resolved at this "
+                f"resolution. Use n_y >= {_N_Y_FLOOR} for science results.",
+                RuntimeWarning, stacklevel=2)
         self.xi = xi_real
         self.pdf = velocity_pdf
         self.aH = aH
         self.y_max = y_max
         self.n_y = n_y
         self.n_mu = n_mu
+        self.y_pad = y_pad
 
     # ── core integral ─────────────────────────────────────────────────
 
@@ -63,7 +98,8 @@ class StreamingModel:
         s : array_like
             Redshift-space pair separations, Mpc/h.
         mu : array_like
-            Cosine of the angle to the line of sight.
+            Cosine of the angle to the line of sight, in [-1, 1] (values
+            beyond by more than a rounding tolerance raise ValueError).
 
         Returns
         -------
@@ -72,32 +108,79 @@ class StreamingModel:
         """
         s = np.atleast_1d(np.asarray(s, dtype=np.float64))
         mu = np.atleast_1d(np.asarray(mu, dtype=np.float64))
+        if np.any(np.abs(mu) > 1.0 + 1e-8):
+            raise ValueError(
+                f"mu must lie in [-1, 1]; got values in "
+                f"[{mu.min():.6g}, {mu.max():.6g}].")
+        mu = np.clip(mu, -1.0, 1.0)
 
         S = s.reshape(-1, 1)
         MU = mu.reshape(1, -1)
         s_par = S * MU
         s_perp = S * np.sqrt(1.0 - MU ** 2)
 
-        # Build symmetric y-grid, avoiding y=0
-        epsilon = 1e-3
-        y_pos = np.linspace(epsilon, self.y_max, self.n_y)
-        y_full = np.concatenate([-y_pos[::-1], y_pos])
+        # Per-point integration domain following s_par: it always covers the
+        # (1+xi) peak at y ~ 0 and the velocity-PDF peak at y ~ s_par with a
+        # y_pad margin, so no s_par silently runs off the end of a fixed grid.
+        lo = np.minimum(0.0, s_par) - self.y_pad
+        hi = np.maximum(0.0, s_par) + self.y_pad
+        if self.y_max is not None:
+            if np.any(np.abs(s_par) > self.y_max):
+                n_bad = int(np.count_nonzero(np.abs(s_par) > self.y_max))
+                warnings.warn(
+                    f"StreamingModel: y_max={self.y_max:.4g} excludes the "
+                    f"velocity-PDF peak (at y ~ s_par) for {n_bad} (s, mu) "
+                    f"points with |s_par| up to {np.abs(s_par).max():.4g} "
+                    f"Mpc/h; xi^s there is invalid. Raise y_max or leave it "
+                    f"None.", RuntimeWarning, stacklevel=2)
+            lo = np.maximum(lo, -self.y_max)
+            hi = np.minimum(hi, self.y_max)
 
-        # Broadcast: (n_s, n_mu, n_y)
-        Y = y_full[np.newaxis, np.newaxis, :]
+        u = np.linspace(0.0, 1.0, 2 * self.n_y)
+        Y = lo[:, :, np.newaxis] + (hi - lo)[:, :, np.newaxis] * u
         PERP = s_perp[:, :, np.newaxis]
         PARA = s_par[:, :, np.newaxis]
 
         r = np.sqrt(PERP ** 2 + Y ** 2)
-        v_los = self.aH * (PARA - Y) * np.sign(Y)
+        # At y = 0 the projected PDF is symmetric in v (all odd LOS moments
+        # vanish at mu_r = 0), so either sign gives the same density and
+        # sign(0) := +1 is exact -- no epsilon hole around the origin needed.
+        sign_y = np.where(Y >= 0.0, 1.0, -1.0)
+        v_los = self.aH * (PARA - Y) * sign_y
 
         xi_r = self.xi(r)
-        pdf_val = np.nan_to_num(
-            self.pdf(v_los, PERP, np.abs(Y)), copy=False
-        )
+        pdf_val = self.pdf(v_los, PERP, np.abs(Y))
         integrand = self.aH * (1.0 + xi_r) * pdf_val
+        if not np.all(np.isfinite(integrand)):
+            bad = ~np.isfinite(integrand)
+            i_s, i_mu, _ = np.unravel_index(np.argmax(bad), bad.shape)
+            raise ValueError(
+                f"StreamingModel: non-finite integrand at "
+                f"{np.count_nonzero(bad)} of {bad.size} quadrature points "
+                f"(first at s={s[i_s]:.6g}, mu={mu[i_mu]:.6g}). Check the "
+                f"xi(r) and velocity-moment inputs and their extrapolation.")
 
-        one_plus_xi_s = simpson(integrand, x=y_full, axis=-1)
+        one_plus_xi_s = simpson(integrand, x=Y, axis=-1)
+
+        # Truncation diagnostic: the integrand should have decayed at both
+        # domain edges; if not, the missing tail is estimated (conservatively,
+        # as edge value x y_pad) and compared against the integral itself.
+        edge = np.maximum(integrand[..., 0], integrand[..., -1])
+        tail_est = edge * self.y_pad
+        rel = tail_est / np.maximum(np.abs(one_plus_xi_s), 1e-2)
+        if np.any(rel > _TRUNCATION_WARN_REL):
+            n_bad = int(np.count_nonzero(rel > _TRUNCATION_WARN_REL))
+            i_s, i_mu = np.unravel_index(np.argmax(rel), rel.shape)
+            hint = ("increase y_pad"
+                    if self.y_max is None
+                    else "increase y_pad and raise (or drop) y_max")
+            warnings.warn(
+                f"StreamingModel: LOS integrand has not decayed at the "
+                f"integration-domain edge for {n_bad} of {rel.size} (s, mu) "
+                f"points (worst estimated truncation ~{rel.max():.2g} "
+                f"relative, at s={s[i_s]:.4g}, mu={mu[i_mu]:.4g}); {hint}.",
+                RuntimeWarning, stacklevel=2)
+
         return one_plus_xi_s - 1.0
 
     # ── convenience wrappers ──────────────────────────────────────────

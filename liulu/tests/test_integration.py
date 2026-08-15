@@ -3,10 +3,13 @@
 Sanity checks: output is not NaN, is finite, and positive at small scales.
 """
 
+import warnings
+
 import numpy as np
 import pytest
 
-from liulu.physics.base import RealSpaceCorrelation, PairwiseVelocityMoments
+from liulu.physics.base import (RealSpaceCorrelation, PairwiseVelocityMoments,
+                                VelocityPDF)
 from liulu.physics.velocity_pdf import GaussianPDF
 from liulu.physics.cosmology import Cosmology
 from liulu.model import StreamingModel
@@ -147,3 +150,106 @@ class TestKaiserLimit:
         np.testing.assert_allclose(ratio2, target2, rtol=0.02)
         # hexadecapole is O(f^2): negligible without scale-dependent dispersion
         assert np.all(np.abs(ratio4) < 0.1 * abs(target0))
+
+
+class ZeroXi(RealSpaceCorrelation):
+    """xi = 0: the streaming integral must return xi^s = 0 exactly."""
+
+    def __call__(self, r):
+        return np.zeros_like(np.atleast_1d(np.asarray(r, dtype=np.float64)))
+
+
+class FlatMoments(PairwiseVelocityMoments):
+    """Zero mean, constant isotropic dispersion."""
+
+    def __init__(self, sigma=300.0):
+        self._s2 = sigma ** 2
+
+    def m_10(self, r):
+        return np.zeros_like(np.atleast_1d(np.asarray(r, dtype=np.float64)))
+
+    def c_20(self, r):
+        return np.full_like(np.atleast_1d(np.asarray(r, dtype=np.float64)), self._s2)
+
+    def c_02(self, r):
+        return np.full_like(np.atleast_1d(np.asarray(r, dtype=np.float64)), self._s2)
+
+
+class TestLOSDomain:
+    """The s_par-aware y-domain: no silent truncation near large s_par, loud
+    warnings when the domain genuinely cannot hold the integrand."""
+
+    AH = 92.0
+    SIGMA = 300.0          # km/s  -> sigma_y = 3.26 Mpc/h
+
+    def _model(self, **kw):
+        return StreamingModel(ZeroXi(), GaussianPDF(FlatMoments(self.SIGMA)),
+                              aH=self.AH, **kw)
+
+    def test_no_truncation_at_large_s_par(self):
+        # With the old fixed grid (y_max=150), xi^s at mu=1 was -1.1e-3 at
+        # s=140, -0.063 at s=145, -0.38 at s=149. Now it must vanish, silently.
+        model = self._model()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")           # any warning -> failure
+            for s in (140.0, 145.0, 149.0, 200.0):
+                v = model.xi_s_smu(np.array([s]), np.array([1.0]))[0, 0]
+                assert abs(v) < 1e-6, f"s={s}: xi^s={v}"
+
+    def test_warns_when_y_pad_too_small(self):
+        # y_pad = 10 ~ 3 sigma_y: the integrand has visibly not decayed at
+        # the domain edge -> RuntimeWarning, not a silent bias.
+        model = self._model(y_pad=10.0)
+        with pytest.warns(RuntimeWarning, match="not decayed"):
+            model.xi_s_smu(np.array([140.0]), np.array([1.0]))
+
+    def test_warns_when_y_max_excludes_peak(self):
+        # y_max < s_par: the velocity-PDF peak at y ~ s_par lies wholly
+        # outside the capped domain; the edge value alone cannot reveal this
+        # (the integrand is tiny at the cut), so a structural warning fires.
+        model = self._model(y_max=100.0)
+        with pytest.warns(RuntimeWarning, match="excludes the velocity-PDF peak"):
+            v = model.xi_s_smu(np.array([120.0]), np.array([1.0]))[0, 0]
+        assert v < -0.5     # and the result is indeed garbage there
+
+    def test_mu_clipped_and_validated(self):
+        model = self._model()
+        good = model.xi_s_smu(np.array([20.0]), np.array([1.0]))[0, 0]
+        eps = model.xi_s_smu(np.array([20.0]), np.array([1.0 + 2e-16]))[0, 0]
+        assert np.isfinite(eps) and eps == pytest.approx(good, abs=1e-14)
+        with pytest.raises(ValueError, match="mu must lie"):
+            model.xi_s_smu(np.array([20.0]), np.array([1.5]))
+
+    def test_n_y_floor_warns(self):
+        with pytest.warns(RuntimeWarning, match="under-resolved"):
+            self._model(n_y=100)
+
+
+class TestInputPolicies:
+    """R3: silent-zero and silent-NaN paths must fail loudly."""
+
+    def test_zero_dispersion_raises(self):
+        pdf = GaussianPDF(FlatMoments(sigma=0.0))
+        with pytest.raises(ValueError, match="variance is <= 0"):
+            pdf(np.array([0.0]), np.array([5.0]), np.array([5.0]))
+
+    def test_nan_pdf_raises_in_integral(self):
+        class NaNPDF(VelocityPDF):
+            def __call__(self, v_los, r_perp, r_par):
+                shape = np.broadcast_shapes(np.shape(v_los), np.shape(r_perp),
+                                            np.shape(r_par))
+                return np.full(shape, np.nan)
+
+        model = StreamingModel(ZeroXi(), NaNPDF(), aH=92.0)
+        with pytest.raises(ValueError, match="non-finite integrand"):
+            model.xi_s_smu(np.array([20.0]), np.array([0.5]))
+
+
+class TestTopLevelExports:
+    def test_public_api_importable(self):
+        import liulu
+        for name in ("StreamingModel", "Cosmology", "TabulatedXi",
+                     "TabulatedMoments", "GaussianPDF", "SkewTPDF", "NIGPDF",
+                     "GeneralizedHyperbolicPDF", "TabulatedGHPDF",
+                     "extend_table"):
+            assert hasattr(liulu, name), name
