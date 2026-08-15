@@ -63,6 +63,57 @@ class GaussianPDF(VelocityPDF):
         return np.exp(-0.5 * z * z) * inv_sigma / np.sqrt(2.0 * np.pi)
 
 
+# ─── Shared four-moment machinery ─────────────────────────────────────
+
+class _FourMomentPDF(VelocityPDF):
+    """Base for LOS velocity PDFs matched to the first four projected
+    moments (skew-t and generalised-hyperbolic families).
+
+    Owns the four LOS projections, the moment computation with its
+    positive-variance check, the Gaussian-fallback density, and fallback
+    accounting: ``fallback_fraction`` reports how much of the model is not
+    actually the nominal four-moment shape.
+    """
+
+    def __init__(self, moments: PairwiseVelocityMoments):
+        self._mean_los = project_to_los(moments, n=1, mode="m")
+        self._c2_los = project_to_los(moments, n=2, mode="c")
+        self._c3_los = project_to_los(moments, n=3, mode="c")
+        self._c4_los = project_to_los(moments, n=4, mode="c")
+        self._n_eval = 0
+        self._n_fallback = 0
+
+    def _los_moments(self, r_perp, r_par):
+        """(mean, c2, gamma1, gamma2) at (r_perp, r_par), all atleast-1d."""
+        mean = np.atleast_1d(self._mean_los(r_perp, r_par))
+        c2 = np.atleast_1d(self._c2_los(r_perp, r_par))
+        c3 = np.atleast_1d(self._c3_los(r_perp, r_par))
+        c4 = np.atleast_1d(self._c4_los(r_perp, r_par))
+        _require_positive_variance(c2, type(self).__name__)
+        g1 = c3 / c2 ** 1.5
+        g2 = c4 / c2 ** 2 - 3.0
+        return mean, c2, g1, g2
+
+    @staticmethod
+    def _gaussian(v_los, mean, std):
+        """Gaussian with the same first two moments (the fallback shape)."""
+        z = (v_los - mean) / std
+        return np.exp(-0.5 * z * z) / (std * np.sqrt(2.0 * np.pi))
+
+    def _count_fallback(self, bad):
+        """Accumulate fallback accounting over density evaluations."""
+        self._n_eval += int(bad.size)
+        self._n_fallback += int(np.count_nonzero(bad))
+
+    @property
+    def fallback_fraction(self):
+        """Fraction of density evaluations (since construction) that fell
+        back to a simpler shape because the four-moment match was infeasible
+        or failed. A non-negligible value means part of the model is *not*
+        the nominal distribution -- check the input moments there."""
+        return self._n_fallback / self._n_eval if self._n_eval else 0.0
+
+
 # ─── Skew-t ───────────────────────────────────────────────────────────
 
 def _skewt_pdf(v, w, v_c, alpha, nu):
@@ -253,7 +304,7 @@ class _SkewTParamTable:
         return alpha, nu
 
 
-class SkewTPDF(VelocityPDF):
+class SkewTPDF(_FourMomentPDF):
     """Skew-t LOS pairwise velocity PDF (Azzalini & Capitanio 2003).
 
     Constructed from PairwiseVelocityMoments. Projects radial-tangential
@@ -275,28 +326,12 @@ class SkewTPDF(VelocityPDF):
 
     def __init__(self, moments: PairwiseVelocityMoments, *,
                  tabulate: bool = True, **table_kw):
-        self._mean_los = project_to_los(moments, n=1, mode="m")
-        self._c2_los = project_to_los(moments, n=2, mode="c")
-        self._c3_los = project_to_los(moments, n=3, mode="c")
-        self._c4_los = project_to_los(moments, n=4, mode="c")
-
+        super().__init__(moments)
         self._table = _SkewTParamTable(**table_kw) if tabulate else None
 
-    def _los_moments(self, r_perp, r_par):
-        """Compute the four LOS moments at (r_perp, r_par)."""
-        mean = self._mean_los(r_perp, r_par)
-        c2 = self._c2_los(r_perp, r_par)
-        c3 = self._c3_los(r_perp, r_par)
-        c4 = self._c4_los(r_perp, r_par)
-
-        _require_positive_variance(c2, "SkewTPDF")
-        std = np.sqrt(c2)
-        gamma1 = c3 / c2 ** 1.5
-        gamma2 = c4 / c2 ** 2 - 3.0
-        return mean, std, gamma1, gamma2
-
     def __call__(self, v_los, r_perp, r_par):
-        mean, std, gamma1, gamma2 = self._los_moments(r_perp, r_par)
+        mean, c2, gamma1, gamma2 = self._los_moments(r_perp, r_par)
+        std = np.sqrt(c2)
         if self._table is not None:
             return self._eval_tabulated(v_los, mean, std, gamma1, gamma2)
         return self._eval_direct(v_los, mean, std, gamma1, gamma2)
@@ -326,11 +361,9 @@ class SkewTPDF(VelocityPDF):
 
         # Gaussian fallback where the table had no valid solution
         bad = ~np.isfinite(result)
+        self._count_fallback(bad)
         if np.any(bad):
-            inv_s = 1.0 / std
-            z = (v_los - mean) * inv_s
-            gauss = np.exp(-0.5 * z * z) * inv_s / np.sqrt(2.0 * np.pi)
-            result = np.where(bad, gauss, result)
+            result = np.where(bad, self._gaussian(v_los, mean, std), result)
 
         return np.broadcast_to(result, out_shape)
 
@@ -539,7 +572,7 @@ def _gh_params_vectorized(lam, mean, var, g1, g2):
     return alpha, beta, delta, mu, valid
 
 
-class GeneralizedHyperbolicPDF(VelocityPDF):
+class GeneralizedHyperbolicPDF(_FourMomentPDF):
     """Generalised hyperbolic LOS pairwise-velocity PDF (Kuruvilla & Porciani
     2018).  A normal variance-mean (Gaussian) mixture; strictly generalises the
     skew-t.
@@ -569,29 +602,12 @@ class GeneralizedHyperbolicPDF(VelocityPDF):
     """
 
     def __init__(self, moments: PairwiseVelocityMoments, *, lam=-0.5):
+        super().__init__(moments)
         self.lam = lam if callable(lam) else float(lam)
-        self._mean_los = project_to_los(moments, n=1, mode="m")
-        self._c2_los = project_to_los(moments, n=2, mode="c")
-        self._c3_los = project_to_los(moments, n=3, mode="c")
-        self._c4_los = project_to_los(moments, n=4, mode="c")
-
-    def _los_moments(self, r_perp, r_par):
-        mean = self._mean_los(r_perp, r_par)
-        c2 = self._c2_los(r_perp, r_par)
-        c3 = self._c3_los(r_perp, r_par)
-        c4 = self._c4_los(r_perp, r_par)
-        _require_positive_variance(c2, type(self).__name__)
-        g1 = c3 / c2 ** 1.5
-        g2 = c4 / c2 ** 2 - 3.0
-        return mean, c2, g1, g2
 
     def __call__(self, v_los, r_perp, r_par):
         v_los = np.asarray(v_los, dtype=np.float64)
         mean, c2, g1, g2 = self._los_moments(r_perp, r_par)
-        mean = np.atleast_1d(np.asarray(mean, dtype=np.float64))
-        c2 = np.atleast_1d(np.asarray(c2, dtype=np.float64))
-        g1 = np.atleast_1d(np.asarray(g1, dtype=np.float64))
-        g2 = np.atleast_1d(np.asarray(g2, dtype=np.float64))
         std = np.sqrt(c2)
         out_shape = np.broadcast_shapes(v_los.shape, mean.shape)
 
@@ -610,11 +626,10 @@ class GeneralizedHyperbolicPDF(VelocityPDF):
                          over="ignore", under="ignore"):
             p = _gh_density(v_los, alpha, beta, delta, lam, mu)
 
-        bad = (~valid) | ~np.isfinite(p) | (p < 0)
+        bad = np.broadcast_to((~valid) | ~np.isfinite(p) | (p < 0), out_shape)
+        self._count_fallback(bad)
         if np.any(bad):
-            z = (v_los - mean) / std
-            gauss = np.exp(-0.5 * z * z) / (std * np.sqrt(2.0 * np.pi))
-            p = np.where(bad, gauss, p)
+            p = np.where(bad, self._gaussian(v_los, mean, std), p)
         return np.broadcast_to(p, out_shape)
 
 
@@ -670,7 +685,7 @@ def _gh_shape_solve_scalar(lam, g1, g2):
     return z, r
 
 
-class TabulatedGHPDF(VelocityPDF):
+class TabulatedGHPDF(_FourMomentPDF):
     """Generalised-hyperbolic LOS velocity PDF with **scale-dependent** shape,
     its parameters tabulated over pair separation (Kuruvilla & Porciani 2018).
 
@@ -698,11 +713,8 @@ class TabulatedGHPDF(VelocityPDF):
 
     def __init__(self, moments: PairwiseVelocityMoments, *, lam=-0.5,
                  rp_max=60.0, rpar_max=150.0, n_rp=48, n_rpar=80):
+        super().__init__(moments)
         self.lam = lam
-        self._mean_los = project_to_los(moments, n=1, mode="m")
-        self._c2_los = project_to_los(moments, n=2, mode="c")
-        self._c3_los = project_to_los(moments, n=3, mode="c")
-        self._c4_los = project_to_los(moments, n=4, mode="c")
         self._nig = NIGPDF(moments)
 
         from scipy.interpolate import RegularGridInterpolator
@@ -729,22 +741,11 @@ class TabulatedGHPDF(VelocityPDF):
         self._lam_i = RegularGridInterpolator((rp_g, rpar_g), lam_g, **kw)
         self._coverage = valid.mean()
 
-    def _los_moments(self, r_perp, r_par):
-        mean = self._mean_los(r_perp, r_par)
-        c2 = self._c2_los(r_perp, r_par)
-        c3 = self._c3_los(r_perp, r_par)
-        c4 = self._c4_los(r_perp, r_par)
-        _require_positive_variance(c2, "TabulatedGHPDF")
-        g1 = c3 / c2 ** 1.5
-        g2 = c4 / c2 ** 2 - 3.0
-        return mean, c2, g1, g2
-
     def __call__(self, v_los, r_perp, r_par):
         v_los = np.asarray(v_los, dtype=np.float64)
         rp = np.atleast_1d(np.asarray(r_perp, dtype=np.float64))
         rpar = np.atleast_1d(np.asarray(r_par, dtype=np.float64))
         mean, c2, g1, g2 = self._los_moments(rp, rpar)
-        mean, c2 = np.atleast_1d(mean), np.atleast_1d(c2)
         std = np.sqrt(c2)
         out_shape = np.broadcast_shapes(v_los.shape, mean.shape)
 
@@ -768,7 +769,9 @@ class TabulatedGHPDF(VelocityPDF):
         good = good & np.isfinite(p) & (p >= 0)
 
         # fallback to analytic NIG where the GH table is invalid/out of range
-        if not np.all(good):
+        bad = np.broadcast_to(~good, out_shape)
+        self._count_fallback(bad)
+        if np.any(bad):
             p_nig = self._nig(v_los, rp, rpar)
-            p = np.where(good, p, p_nig)
+            p = np.where(bad, p_nig, p)
         return np.broadcast_to(p, out_shape)
