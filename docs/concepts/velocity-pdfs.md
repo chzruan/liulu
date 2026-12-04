@@ -52,8 +52,10 @@ with location $\mu$, scale $\delta>0$, tail steepness $\alpha$, asymmetry
 $\beta$ ($|\beta|<\alpha$) and class index $\lambda$. $K_\nu$ is the modified
 Bessel function of the second kind. Note that $\gamma$ without a subscript is
 this combination of $\alpha$ and $\beta$, not a moment; $\gamma_1$ and $\gamma_2$
-below are the skewness and excess kurtosis. All five parameters depend on
-$(r_\perp, r_\parallel)$ through the LOS moments.
+below are the skewness and excess kurtosis. At each $(r_\perp, r_\parallel)$
+the LOS moments set $\alpha$, $\beta$, $\delta$ and $\mu$; the class index
+$\lambda$ is chosen by the user, as a constant or as a function of
+$(r_\perp, r_\parallel)$.
 
 ### Normal-inverse-Gaussian — the default
 
@@ -114,18 +116,22 @@ $\mu=m-\delta\beta/\gamma$). It also covers the symmetric case: $\gamma_1=0$
 gives $\rho=\beta=0$, $\zeta=3/\gamma_2$, $\mu=m$. Substituting into
 $\mathcal{P}_\text{NormInvGauss}$ gives the PDF directly from the four projected moments.
 
-**Where it exists.** The map is real only for $\rho^2<1$, i.e.
+**Where it exists.** The map gives a valid distribution only when $\zeta>0$
+and $\rho^2<1$ (so that $|\beta|<\alpha$). Together these two conditions are
 
 $$
 \gamma_2 > \tfrac{5}{3}\,\gamma_1^2 .
 $$
 
 At points outside this region `NormInvGaussPDF` uses a Gaussian with the same $m$ and
-$\sigma^2$ instead, and counts them in `fallback_fraction`. As
+$\sigma^2$ instead, and counts them in `fallback_fraction`. A zero or negative
+projected variance is different: it raises an error rather than falling back,
+because it would silently drop those pairs from the streaming integral. As
 $\gamma_1, \gamma_2 \to 0$, $\zeta\to\infty$ and the normal-inverse-Gaussian itself tends to that
 Gaussian.
 
-**Its tails.** For $|v-\mu| \gg \delta$,
+**Its tails.** Far from the peak, where $|v-\mu|$ is much larger than all of
+$\delta$, $1/\alpha$ and $\alpha\delta^2 = \zeta^{3/2}\sigma$,
 
 $$
 \mathcal{P}_\text{NormInvGauss}(v) \propto |v-\mu|^{-3/2}\, e^{-\alpha|v-\mu| + \beta(v-\mu)},
@@ -134,7 +140,9 @@ $$
 so the PDF falls off exponentially, as $e^{-(\alpha-\beta)v}$ on the positive
 side and $e^{-(\alpha+\beta)|v|}$ on the negative side. That is slower than a
 Gaussian but faster than the power-law tails of the skew-$t$. A negative
-skewness ($\beta<0$) makes the negative-velocity tail the longer one.
+skewness ($\beta<0$) makes the negative-velocity tail the longer one. Close to
+a Gaussian ($\zeta$ large) the last scale, $\zeta^{3/2}\sigma$, is many $\sigma$,
+so this form is only reached far out in the tail.
 
 This is **`NormInvGaussPDF`**, the recommended production default: analytic, no table,
 and the best four-moment shape.

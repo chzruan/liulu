@@ -232,14 +232,22 @@ class TestNormInvGaussPDF:
 
     def test_former_names_still_work(self):
         """Existing scripts import the former names NIGPDF and
-        _nig_params_from_moments; they must stay plain (silent) aliases."""
+        _nig_params_from_moments; they must stay plain aliases that give no
+        warning (any warning is turned into an error here)."""
+        import warnings
         import liulu
         from liulu.physics import velocity_pdf as vp
-        assert vp.NIGPDF is vp.NormInvGaussPDF
-        assert liulu.NIGPDF is liulu.NormInvGaussPDF
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            from liulu import NIGPDF as top_level
+            from liulu.physics.velocity_pdf import (
+                NIGPDF, _nig_params_from_moments)
+            NIGPDF(ConstantMoments(gamma_r=-0.6, kappa_r=1.5))(
+                np.array([0.0]), np.array([0.0]), np.array([30.0]))
+        assert NIGPDF is vp.NormInvGaussPDF
+        assert top_level is liulu.NormInvGaussPDF
         assert "NIGPDF" in liulu.__all__
-        assert (vp._nig_params_from_moments
-                is vp._norminvgauss_params_from_moments)
+        assert _nig_params_from_moments is vp._norminvgauss_params_from_moments
 
 
 class TestGeneralizedHyperbolicPDF:
