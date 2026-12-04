@@ -20,6 +20,12 @@ authoritative: implement as written, ask before rearranging.
   `sigma_r`/`gamma_r`-style APIs.
 - **PDF signature:** `pdf(v_los, r_perp, r_par)` with `r_par >= 0` — callers
   pass `|y|`.
+- **Normal-inverse-Gaussian naming** (user decision 2026-12-04): new code,
+  text, plot labels, legends, variable and file names use `NormInvGaussPDF` /
+  "normal-inverse-Gaussian" (short label "NormInvGauss"), never the
+  abbreviation "NIG". Existing scripts, LaTeX and figures keep the old name on
+  purpose: do not rename them. `NIGPDF` and `_nig_params_from_moments` stay as
+  silent aliases for those scripts; never remove them or make them warn.
 - **LOS projection** (`physics/los_projection.py`) uses the general binomial
   expansion; never hand-unroll per-order formulae.
 
