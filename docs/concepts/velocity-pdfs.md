@@ -36,25 +36,108 @@ mixture**: a Gaussian whose variance is itself a generalized-inverse-Gaussian
 with a sharper peak and semi-heavy exponential tails that match the measured
 PDF far better — at fixed moments it beats the skew-$t$ shape.
 
+Writing $v \equiv v_\text{los}$, the GH density (Kuruvilla & Porciani 2018,
+eq. 47) is
+
+$$
+\mathcal{P}_\text{GH}(v) =
+\frac{\gamma^{\lambda}}{\sqrt{2\pi}\,\alpha^{\lambda-1/2}\,\delta^{\lambda}\,K_\lambda(\delta\gamma)}\,
+\big[\delta^2+(v-\mu)^2\big]^{(\lambda-1/2)/2}\,
+e^{\beta(v-\mu)}\,
+K_{\lambda-1/2}\!\Big(\alpha\sqrt{\delta^2+(v-\mu)^2}\Big),
+\qquad \gamma \equiv \sqrt{\alpha^2-\beta^2},
+$$
+
+with location $\mu$, scale $\delta>0$, tail steepness $\alpha$, asymmetry
+$\beta$ ($|\beta|<\alpha$) and class index $\lambda$. $K_\nu$ is the modified
+Bessel function of the second kind. Note that $\gamma$ without a subscript is
+this combination of $\alpha$ and $\beta$, not a moment; $\gamma_1$ and $\gamma_2$
+below are the skewness and excess kurtosis. All five parameters depend on
+$(r_\perp, r_\parallel)$ through the LOS moments.
+
 ### NIG — the default
 
 [`NIGPDF`](../api/physics.md#nig) is the GHD with class index $\lambda=-1/2$
 (the *normal-inverse-Gaussian* special case). Its key advantage: the
 moment→parameter inversion is **closed-form**, so no tabulation is needed
-(unlike the skew-$t$). Given the LOS mean, variance, skewness $\gamma_1$ and
-excess kurtosis $\gamma_2$ (valid where $\gamma_2 > \tfrac{5}{3}\gamma_1^2$):
+(unlike the skew-$t$).
+
+**The density.** Setting $\lambda=-1/2$ in $\mathcal{P}_\text{GH}$ and using
+$K_{-1/2}(z) = K_{1/2}(z) = \sqrt{\pi/(2z)}\,e^{-z}$ and $K_{-1}=K_1$ gives
 
 $$
-\rho^2 = \frac{\gamma_1^2}{3\gamma_2 - 4\gamma_1^2}, \quad
-\zeta = \frac{9\rho^2}{\gamma_1^2}, \quad
-\alpha = \sqrt{\frac{\zeta}{\sigma^2 (1-\rho^2)^2}}, \quad
+\mathcal{P}_\text{NIG}(v) =
+\frac{\alpha\,\delta}{\pi}\,
+\exp\!\big[\delta\gamma + \beta(v-\mu)\big]\,
+\frac{K_1\!\Big(\alpha\sqrt{\delta^2+(v-\mu)^2}\Big)}{\sqrt{\delta^2+(v-\mu)^2}} .
+$$
+
+**As a Gaussian mixture.** Equivalently, $v = \mu + \beta p + \sqrt{p}\,Z$ with
+$Z\sim\mathcal{N}(0,1)$: a Gaussian whose variance $p$ is drawn from an inverse
+Gaussian with mean $\delta/\gamma$ and shape $\delta^2$, which gives the name:
+
+$$
+\mathcal{P}_\text{NIG}(v) = \int_0^\infty
+\frac{1}{\sqrt{2\pi p}}\exp\!\left[-\frac{(v-\mu-\beta p)^2}{2p}\right]
+\frac{\delta}{\sqrt{2\pi p^3}}\exp\!\left[-\frac{(\delta-\gamma p)^2}{2p}\right]
+\mathrm{d}p .
+$$
+
+**Its moments.** Mean $m$, variance $\sigma^2$, skewness $\gamma_1$ and excess
+kurtosis $\gamma_2$ are
+
+$$
+m = \mu + \frac{\delta\beta}{\gamma}, \quad
+\sigma^2 = \frac{\delta\,\alpha^2}{\gamma^3}, \quad
+\gamma_1 = \frac{3\beta}{\alpha\sqrt{\delta\gamma}} = \frac{3\rho}{\sqrt{\zeta}}, \quad
+\gamma_2 = \frac{3\,(1+4\beta^2/\alpha^2)}{\delta\gamma} = \frac{3\,(1+4\rho^2)}{\zeta},
+$$
+
+where $\rho \equiv \beta/\alpha$ and $\zeta \equiv \delta\gamma$ fix the shape,
+and $\delta$ (or $1/\alpha$) sets the width.
+
+**From the LOS moments to the parameters.** Inverting these gives every
+parameter explicitly in terms of $(m, \sigma, \gamma_1, \gamma_2)$:
+
+$$
+\zeta = \frac{9}{3\gamma_2 - 4\gamma_1^2}, \quad
+\rho = \frac{\gamma_1\sqrt{\zeta}}{3}, \quad
+\alpha = \frac{\sqrt{\zeta}}{\sigma\,(1-\rho^2)}, \quad
 \beta = \rho\,\alpha, \quad
-\delta = \frac{\zeta}{\gamma}, \quad
-\mu = \text{mean} - \frac{\delta\beta}{\gamma},
+\delta = \sigma\sqrt{\zeta\,(1-\rho^2)}, \quad
+\mu = m - \rho\,\sigma\sqrt{\zeta} = m - \frac{3\sigma\gamma_1}{3\gamma_2-4\gamma_1^2} .
 $$
 
-with $\gamma=\sqrt{\alpha^2-\beta^2}$. This is **`NIGPDF`** — the recommended
-production default: analytic, no table, and the best four-moment shape.
+This is the same map the code evaluates (`_nig_params_from_moments`, which goes
+via $\rho^2=\gamma_1^2/(3\gamma_2-4\gamma_1^2)$, $\delta=\zeta/\gamma$,
+$\mu=m-\delta\beta/\gamma$). It also covers the symmetric case: $\gamma_1=0$
+gives $\rho=\beta=0$, $\zeta=3/\gamma_2$, $\mu=m$. Substituting into
+$\mathcal{P}_\text{NIG}$ gives the PDF directly from the four projected moments.
+
+**Where it exists.** The map is real only for $\rho^2<1$, i.e.
+
+$$
+\gamma_2 > \tfrac{5}{3}\,\gamma_1^2 .
+$$
+
+At points outside this region `NIGPDF` uses a Gaussian with the same $m$ and
+$\sigma^2$ instead, and counts them in `fallback_fraction`. As
+$\gamma_1, \gamma_2 \to 0$, $\zeta\to\infty$ and the NIG itself tends to that
+Gaussian.
+
+**Its tails.** For $|v-\mu| \gg \delta$,
+
+$$
+\mathcal{P}_\text{NIG}(v) \propto |v-\mu|^{-3/2}\, e^{-\alpha|v-\mu| + \beta(v-\mu)},
+$$
+
+so the PDF falls off exponentially, as $e^{-(\alpha-\beta)v}$ on the positive
+side and $e^{-(\alpha+\beta)|v|}$ on the negative side. That is slower than a
+Gaussian but faster than the power-law tails of the skew-$t$. A negative
+skewness ($\beta<0$) makes the negative-velocity tail the longer one.
+
+This is **`NIGPDF`**, the recommended production default: analytic, no table,
+and the best four-moment shape.
 
 ### General $\lambda$ and tabulation
 
