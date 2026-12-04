@@ -16,7 +16,7 @@ User-facing documentation lives under `docs/` as a MkDocs site (build with `micr
 
 1. Re-copy the changed `docs/` files. Re-sync the package source without tests: `rsync -a -m -c --exclude='tests/' --exclude='__pycache__/' --include='*/' --include='*.py' --exclude='*' liulu/ /cosma8/data/dp203/dc-ruan1/chzruan.github.io/liulu/liulu/`
 2. Before committing there, delete the former-name aliases from the Pages copy (user decision 2026-12-04; keep them in this repo, where old scripts need them): in `liulu/__init__.py` the `NIGPDF` import line and its `__all__` entry; in `liulu/physics/velocity_pdf.py` the two `# Former name, ...` comment lines, each with the alias line under it.
-3. Check: `git -C /cosma8/data/dp203/dc-ruan1/chzruan.github.io grep -nE 'NIGPDF|_nig_params' -- liulu/` must print nothing. Do not name the old class in Pages commit messages either. Stage only `liulu/` paths: the Pages repo also hosts other projects' docs.
+3. Check: `git -C /cosma8/data/dp203/dc-ruan1/chzruan.github.io grep -nE 'NIGPDF|_nig_params' -- liulu/` must print nothing. Stage only `liulu/` paths: the Pages repo also hosts other projects' docs.
 4. Commit there; the user runs the push (no GitHub credentials on COSMA). A push to `master` triggers the `deplot-docs.yml` Action that rebuilds and deploys. The Pages repo `.gitignore`s `liulu/site/`; pushing workflow changes needs a `workflow`-scoped token.
 
 ## Environment
