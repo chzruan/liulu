@@ -49,9 +49,9 @@ Astrophysical content only — concrete models inherit the ABCs in
 
 ::: liulu.physics.velocity_pdf.GeneralizedHyperbolicPDF
 
-### NIG
+### Normal-inverse-Gaussian
 
-::: liulu.physics.velocity_pdf.NIGPDF
+::: liulu.physics.velocity_pdf.NormInvGaussPDF
 
 ### Tabulated GH
 

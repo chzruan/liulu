@@ -55,9 +55,9 @@ this combination of $\alpha$ and $\beta$, not a moment; $\gamma_1$ and $\gamma_2
 below are the skewness and excess kurtosis. All five parameters depend on
 $(r_\perp, r_\parallel)$ through the LOS moments.
 
-### NIG — the default
+### Normal-inverse-Gaussian — the default
 
-[`NIGPDF`](../api/physics.md#nig) is the GHD with class index $\lambda=-1/2$
+[`NormInvGaussPDF`](../api/physics.md#normal-inverse-gaussian) is the GHD with class index $\lambda=-1/2$
 (the *normal-inverse-Gaussian* special case). Its key advantage: the
 moment→parameter inversion is **closed-form**, so no tabulation is needed
 (unlike the skew-$t$).
@@ -66,7 +66,7 @@ moment→parameter inversion is **closed-form**, so no tabulation is needed
 $K_{-1/2}(z) = K_{1/2}(z) = \sqrt{\pi/(2z)}\,e^{-z}$ and $K_{-1}=K_1$ gives
 
 $$
-\mathcal{P}_\text{NIG}(v) =
+\mathcal{P}_\text{NormInvGauss}(v) =
 \frac{\alpha\,\delta}{\pi}\,
 \exp\!\big[\delta\gamma + \beta(v-\mu)\big]\,
 \frac{K_1\!\Big(\alpha\sqrt{\delta^2+(v-\mu)^2}\Big)}{\sqrt{\delta^2+(v-\mu)^2}} .
@@ -77,7 +77,7 @@ $Z\sim\mathcal{N}(0,1)$: a Gaussian whose variance $p$ is drawn from an inverse
 Gaussian with mean $\delta/\gamma$ and shape $\delta^2$, which gives the name:
 
 $$
-\mathcal{P}_\text{NIG}(v) = \int_0^\infty
+\mathcal{P}_\text{NormInvGauss}(v) = \int_0^\infty
 \frac{1}{\sqrt{2\pi p}}\exp\!\left[-\frac{(v-\mu-\beta p)^2}{2p}\right]
 \frac{\delta}{\sqrt{2\pi p^3}}\exp\!\left[-\frac{(\delta-\gamma p)^2}{2p}\right]
 \mathrm{d}p .
@@ -108,11 +108,11 @@ $$
 \mu = m - \rho\,\sigma\sqrt{\zeta} = m - \frac{3\sigma\gamma_1}{3\gamma_2-4\gamma_1^2} .
 $$
 
-This is the same map the code evaluates (`_nig_params_from_moments`, which goes
+This is the same map the code evaluates (`_norminvgauss_params_from_moments`, which goes
 via $\rho^2=\gamma_1^2/(3\gamma_2-4\gamma_1^2)$, $\delta=\zeta/\gamma$,
 $\mu=m-\delta\beta/\gamma$). It also covers the symmetric case: $\gamma_1=0$
 gives $\rho=\beta=0$, $\zeta=3/\gamma_2$, $\mu=m$. Substituting into
-$\mathcal{P}_\text{NIG}$ gives the PDF directly from the four projected moments.
+$\mathcal{P}_\text{NormInvGauss}$ gives the PDF directly from the four projected moments.
 
 **Where it exists.** The map is real only for $\rho^2<1$, i.e.
 
@@ -120,15 +120,15 @@ $$
 \gamma_2 > \tfrac{5}{3}\,\gamma_1^2 .
 $$
 
-At points outside this region `NIGPDF` uses a Gaussian with the same $m$ and
+At points outside this region `NormInvGaussPDF` uses a Gaussian with the same $m$ and
 $\sigma^2$ instead, and counts them in `fallback_fraction`. As
-$\gamma_1, \gamma_2 \to 0$, $\zeta\to\infty$ and the NIG itself tends to that
+$\gamma_1, \gamma_2 \to 0$, $\zeta\to\infty$ and the normal-inverse-Gaussian itself tends to that
 Gaussian.
 
 **Its tails.** For $|v-\mu| \gg \delta$,
 
 $$
-\mathcal{P}_\text{NIG}(v) \propto |v-\mu|^{-3/2}\, e^{-\alpha|v-\mu| + \beta(v-\mu)},
+\mathcal{P}_\text{NormInvGauss}(v) \propto |v-\mu|^{-3/2}\, e^{-\alpha|v-\mu| + \beta(v-\mu)},
 $$
 
 so the PDF falls off exponentially, as $e^{-(\alpha-\beta)v}$ on the positive
@@ -136,7 +136,7 @@ side and $e^{-(\alpha+\beta)|v|}$ on the negative side. That is slower than a
 Gaussian but faster than the power-law tails of the skew-$t$. A negative
 skewness ($\beta<0$) makes the negative-velocity tail the longer one.
 
-This is **`NIGPDF`**, the recommended production default: analytic, no table,
+This is **`NormInvGaussPDF`**, the recommended production default: analytic, no table,
 and the best four-moment shape.
 
 ### General $\lambda$ and tabulation
@@ -148,13 +148,13 @@ $(\gamma_1,\gamma_2)\to(\zeta,\rho)$ has no closed form and is solved
 numerically (a vectorized damped Newton step). The GIG mixing cumulants enter
 through ratios $R_n = K_{\lambda+n}(\zeta)/K_\lambda(\zeta)$ of modified Bessel
 functions; note the mean offset is $\beta\delta R_1/\gamma$ (with $R_1=1$ only
-for NIG).
+for the normal-inverse-Gaussian).
 
 [`TabulatedGHPDF`](../api/physics.md#tabulated-gh) makes a scale-dependent
 $\lambda(r_\perp,r_\parallel)$ affordable: it solves the expensive shape once on
 a coarse $(r_\perp, r_\parallel)$ grid and interpolates, taking the first two
 moments from the exact local projection. Outside the grid it degrades gracefully
-to analytic NIG. Build a $\lambda$ table into a callable with
+to the analytic normal-inverse-Gaussian. Build a $\lambda$ table into a callable with
 [`scale_dependent_lambda`](../api/physics.md#scale-dependent).
 
 ## Which should I use?
@@ -162,7 +162,7 @@ to analytic NIG. Build a $\lambda$ table into a callable with
 The halo-catalogue [validation](../validation.md) settled the ranking:
 
 !!! tip "Recommended ladder"
-    1. **`NIGPDF`** — analytic, zero-tuning, the production default. ~10× lower
+    1. **`NormInvGaussPDF`** — analytic, zero-tuning, the production default. ~10× lower
        $\xi_2$-dip residual than the skew-$t$ at fixed moments.
     2. **A single tuned constant-$\lambda$ GHD** — cheap accuracy upgrade if you
        can fit one $\lambda$ to your sample.

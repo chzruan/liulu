@@ -62,7 +62,8 @@ class StreamingModel:
         integrand features (the (1+xi) peak at y ~ 0 and the velocity-PDF
         peak at y ~ s_par). Must exceed the PDF's LOS reach: several
         sigma_v / aH, with ~8-10 sigma advisable for the heavy-tailed
-        skew-t / NIG. The truncation warning fires when it is too small.
+        skew-t / normal-inverse-Gaussian. The truncation warning fires when
+        it is too small.
     """
 
     def __init__(

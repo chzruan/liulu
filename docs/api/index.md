@@ -19,7 +19,7 @@ from liulu import StreamingModel
 from liulu.physics.real_space import TabulatedXi, LinearTheoryXi, HalofitXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
 from liulu.physics.velocity_pdf import (
-    GaussianPDF, SkewTPDF, NIGPDF,
+    GaussianPDF, SkewTPDF, NormInvGaussPDF,
     GeneralizedHyperbolicPDF, TabulatedGHPDF, scale_dependent_lambda,
 )
 from liulu.physics.los_projection import project_to_los

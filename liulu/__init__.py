@@ -13,7 +13,8 @@ from .physics.pairwise_velocity import TabulatedMoments
 from .physics.velocity_pdf import (
     GaussianPDF,
     SkewTPDF,
-    NIGPDF,
+    NormInvGaussPDF,
+    NIGPDF,  # former name of NormInvGaussPDF, kept for existing scripts
     GeneralizedHyperbolicPDF,
     TabulatedGHPDF,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "TabulatedMoments",
     "GaussianPDF",
     "SkewTPDF",
+    "NormInvGaussPDF",
     "NIGPDF",
     "GeneralizedHyperbolicPDF",
     "TabulatedGHPDF",

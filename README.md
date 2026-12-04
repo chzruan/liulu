@@ -16,7 +16,7 @@ Given a real-space correlation function $\xi(r)$ and the pairwise velocity
 moments, it returns the redshift-space correlation function
 $\xi^s(s_\perp, s_\parallel)$ and its Legendre multipoles
 $\xi_0, \xi_2, \xi_4$. The velocity PDF $\mathcal{P}$ is a pluggable
-component — Gaussian, skew-t, normal-inverse-Gaussian (NIG, the recommended
+component — Gaussian, skew-t, normal-inverse-Gaussian (the recommended
 default), and generalized-hyperbolic families ship out of the box.
 
 **Documentation:** https://chzruan.github.io/liulu/
@@ -38,13 +38,13 @@ import numpy as np
 from liulu import StreamingModel
 from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
-from liulu.physics.velocity_pdf import NIGPDF
+from liulu.physics.velocity_pdf import NormInvGaussPDF
 
 xi_real = TabulatedXi(r_table=r, xi_table=xi)                  # measured xi(r)
 moments = TabulatedMoments(r_table=r, v_r=v_r,                 # pairwise v moments
                            sigma_r=sigma_r, sigma_t=sigma_t,
                            gamma_r=gamma_r, kappa_r=kappa_r, kappa_t=kappa_t)
-model = StreamingModel(xi_real, NIGPDF(moments), aH=aH)
+model = StreamingModel(xi_real, NormInvGaussPDF(moments), aH=aH)
 
 s = np.geomspace(1, 50, 19)
 xi0, _, xi2, _, xi4 = model.multipoles(s, ell_max=4)

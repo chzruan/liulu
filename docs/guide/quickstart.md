@@ -15,7 +15,7 @@ import numpy as np
 from liulu import StreamingModel
 from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
-from liulu.physics.velocity_pdf import NIGPDF, SkewTPDF, GaussianPDF
+from liulu.physics.velocity_pdf import NormInvGaussPDF, SkewTPDF, GaussianPDF
 
 # tabulation grid in r [Mpc/h]
 r = np.geomspace(0.5, 60.0, 40)
@@ -52,7 +52,7 @@ converts them to the canonical central moments `c_ij` internally (see
 ## 3. Choose a PDF and run
 
 ```python
-model = StreamingModel(xi_real, NIGPDF(moments), aH=aH)
+model = StreamingModel(xi_real, NormInvGaussPDF(moments), aH=aH)
 
 s = np.geomspace(1.0, 50.0, 19)
 mp = model.multipoles(s, ell_max=4)   # dict {0: xi0(s), 2: xi2(s), 4: xi4(s)}
@@ -86,7 +86,7 @@ for the monopole, quadrupole, hexadecapole.
 The PDF is a drop-in component — compare models by swapping the one line:
 
 ```python
-for pdf in (GaussianPDF(moments), SkewTPDF(moments), NIGPDF(moments)):
+for pdf in (GaussianPDF(moments), SkewTPDF(moments), NormInvGaussPDF(moments)):
     xi2 = StreamingModel(xi_real, pdf, aH=aH).multipoles(s, ell_max=4)[2]
     print(type(pdf).__name__, (s**2 * xi2)[:5])
 ```

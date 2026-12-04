@@ -461,7 +461,7 @@ class SkewTPDF(_FourMomentPDF):
 # arXiv:1710.09379) show it models the line-of-sight pairwise-velocity PDF far
 # better than the Gaussian/exponential/skew-t.  It strictly generalises the
 # skew-t (a boundary limit) and contains the Gaussian, hyperbolic,
-# normal-inverse-Gaussian (NIG; lambda=-1/2) and variance-gamma laws as special
+# normal-inverse-Gaussian (lambda=-1/2) and variance-gamma laws as special
 # cases.  See docs/streaming_model_report.tex for the moment->parameter algebra.
 
 
@@ -485,11 +485,12 @@ def _gh_density(v, alpha, beta, delta, lam, mu):
             * special.kv(lam - 0.5, alpha * q))
 
 
-def _nig_params_from_moments(mean, var, gamma1, gamma2):
-    """Analytic NIG (GH with lambda = -1/2) parameters from the first four
-    moments.  Vectorised.
+def _norminvgauss_params_from_moments(mean, var, gamma1, gamma2):
+    """Analytic normal-inverse-Gaussian (GH with lambda = -1/2) parameters
+    from the first four moments.  Vectorised.
 
-    The NIG (skewness, excess kurtosis) domain is gamma2 > (5/3) gamma1**2;
+    The normal-inverse-Gaussian (skewness, excess kurtosis) domain is
+    gamma2 > (5/3) gamma1**2;
     points outside (or with var<=0) are flagged invalid for a Gaussian fallback.
 
     Returns
@@ -520,6 +521,10 @@ def _nig_params_from_moments(mean, var, gamma1, gamma2):
     return alpha, beta, delta, mu, valid
 
 
+# Former name, kept as a silent alias so existing scripts keep working.
+_nig_params_from_moments = _norminvgauss_params_from_moments
+
+
 def _gh_shape_skew_kurt(lam, zeta, rho):
     """(skewness, excess kurtosis, reference variance at alpha=1) of a GH with
     affine-invariant shape (lam, zeta=delta*gamma, rho=beta/alpha).
@@ -547,8 +552,8 @@ def _gh_invert_shape(lam, g1, g2, n_iter=60, tol=1e-7):
     from (skewness, excess kurtosis) at per-point ``lam``.
 
     Damped Newton on (u, w) = (log zeta, arctanh rho), seeded from the analytic
-    NIG solution; Jacobian by finite differences. Works on arrays (lam, g1, g2
-    broadcast together). Returns (zeta, rho, ok).
+    normal-inverse-Gaussian solution; Jacobian by finite differences. Works
+    on arrays (lam, g1, g2 broadcast together). Returns (zeta, rho, ok).
     """
     g1 = np.asarray(g1, dtype=np.float64)
     g2 = np.asarray(g2, dtype=np.float64)
@@ -619,8 +624,9 @@ class GeneralizedHyperbolicPDF(_FourMomentPDF):
     The four projected LOS moments (mean, variance, skewness, excess kurtosis)
     are matched to the GH parameters at class index ``lam``:
 
-    - ``lam == -0.5`` (NIG) uses the analytic, fully vectorised inversion
-      (fast; the recommended default -- see :class:`NIGPDF`);
+    - ``lam == -0.5`` (normal-inverse-Gaussian) uses the analytic, fully
+      vectorised inversion (fast; the recommended default -- see
+      :class:`NormInvGaussPDF`);
     - any other scalar ``lam`` uses a vectorised damped-Newton shape solve;
     - ``lam`` may also be a **callable** ``lam(r_perp, r_par)`` returning a
       per-separation class index -- this realises the *scale-dependent* GHD of
@@ -636,7 +642,8 @@ class GeneralizedHyperbolicPDF(_FourMomentPDF):
     ----------
     moments : PairwiseVelocityMoments
     lam : float or callable
-        GH class index (default -0.5 = NIG), or ``lam(r_perp, r_par) -> ndarray``
+        GH class index (default -0.5 = normal-inverse-Gaussian), or
+        ``lam(r_perp, r_par) -> ndarray``
         for a scale-dependent shape.
     """
 
@@ -657,7 +664,8 @@ class GeneralizedHyperbolicPDF(_FourMomentPDF):
             lam = self.lam
 
         if np.isscalar(lam) and abs(lam + 0.5) < 1e-12:
-            alpha, beta, delta, mu, valid = _nig_params_from_moments(mean, c2, g1, g2)
+            alpha, beta, delta, mu, valid = _norminvgauss_params_from_moments(
+                mean, c2, g1, g2)
         else:
             alpha, beta, delta, mu, valid = _gh_params_vectorized(lam, mean, c2, g1, g2)
 
@@ -672,7 +680,7 @@ class GeneralizedHyperbolicPDF(_FourMomentPDF):
         return np.broadcast_to(p, out_shape)
 
 
-class NIGPDF(GeneralizedHyperbolicPDF):
+class NormInvGaussPDF(GeneralizedHyperbolicPDF):
     """Normal-inverse-Gaussian LOS pairwise-velocity PDF (GH with lambda=-1/2).
 
     Analytic, vectorised four-moment matching with Gaussian fallback; the
@@ -683,11 +691,16 @@ class NIGPDF(GeneralizedHyperbolicPDF):
         super().__init__(moments, lam=-0.5)
 
 
+# Former name, kept as a silent alias so existing scripts keep working.
+NIGPDF = NormInvGaussPDF
+
+
 def scale_dependent_lambda(rp_grid, rpar_grid, lam_grid, fill=-0.5):
     """Build a callable ``lam(r_perp, r_par)`` interpolating a calibrated
     lambda(separation) table, for :class:`TabulatedGHPDF`. Outside the grid it
-    returns ``fill`` (default -0.5 = NIG), so the model degrades gracefully to
-    NIG on scales where no calibration exists.
+    returns ``fill`` (default -0.5 = normal-inverse-Gaussian), so the model
+    degrades gracefully to the normal-inverse-Gaussian on scales where no
+    calibration exists.
     """
     from scipy.interpolate import RegularGridInterpolator
     rgi = RegularGridInterpolator(
@@ -737,7 +750,8 @@ class TabulatedGHPDF(_FourMomentPDF):
     :func:`calibrate_gh_lambda`) to realise the scale-dependent GHD.
 
     Outside the tabulation grid, or where the shape solve fails, it falls back
-    to the analytic NIG (and then Gaussian), so it is always well defined.
+    to the analytic normal-inverse-Gaussian (and then Gaussian), so it is
+    always well defined.
 
     Parameters
     ----------
@@ -754,7 +768,7 @@ class TabulatedGHPDF(_FourMomentPDF):
                  rp_max=60.0, rpar_max=150.0, n_rp=48, n_rpar=80):
         super().__init__(moments)
         self.lam = lam
-        self._nig = NIGPDF(moments)
+        self._norminvgauss = NormInvGaussPDF(moments)
 
         from scipy.interpolate import RegularGridInterpolator
         rp_g = np.concatenate([[1e-3], np.geomspace(0.05, rp_max, n_rp - 1)])
@@ -807,10 +821,11 @@ class TabulatedGHPDF(_FourMomentPDF):
             p = _gh_density(v_los, alpha, beta, delta, lam, mu)
         good = good & np.isfinite(p) & (p >= 0)
 
-        # fallback to analytic NIG where the GH table is invalid/out of range
+        # fallback to the analytic normal-inverse-Gaussian where the GH table
+        # is invalid/out of range
         bad = np.broadcast_to(~good, out_shape)
         self._count_fallback(bad)
         if np.any(bad):
-            p_nig = self._nig(v_los, rp, rpar)
-            p = np.where(bad, p_nig, p)
+            p_fb = self._norminvgauss(v_los, rp, rpar)
+            p = np.where(bad, p_fb, p)
         return np.broadcast_to(p, out_shape)

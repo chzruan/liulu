@@ -14,7 +14,7 @@ import numpy as np
 def reference_setup():
     """The deterministic synthetic model shared by generator and test."""
     from liulu import (StreamingModel, TabulatedXi, TabulatedMoments,
-                       GaussianPDF, SkewTPDF, NIGPDF)
+                       GaussianPDF, SkewTPDF, NormInvGaussPDF)
 
     r = np.geomspace(0.1, 250.0, 160)
     xi = TabulatedXi(r, 20.0 * r ** -1.8, tail="power")
@@ -31,7 +31,8 @@ def reference_setup():
     models = {
         "gauss": StreamingModel(xi, GaussianPDF(moments), aH=92.0, n_mu=60),
         "skewt": StreamingModel(xi, SkewTPDF(moments), aH=92.0, n_mu=60),
-        "nig": StreamingModel(xi, NIGPDF(moments), aH=92.0, n_mu=60),
+        "norminvgauss": StreamingModel(xi, NormInvGaussPDF(moments),
+                                       aH=92.0, n_mu=60),
     }
     return s, models
 

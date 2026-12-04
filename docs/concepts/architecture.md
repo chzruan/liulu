@@ -12,7 +12,7 @@ liulu/
 │   ├── base.py             # ABCs: RealSpaceCorrelation, PairwiseVelocityMoments, VelocityPDF
 │   ├── real_space.py       # xi(r) providers: TabulatedXi, LinearTheoryXi, HalofitXi
 │   ├── pairwise_velocity.py# TabulatedMoments (r-t pairwise velocity moments)
-│   ├── velocity_pdf.py     # GaussianPDF, SkewTPDF, NIGPDF, GeneralizedHyperbolicPDF, TabulatedGHPDF
+│   ├── velocity_pdf.py     # GaussianPDF, SkewTPDF, NormInvGaussPDF, GeneralizedHyperbolicPDF, TabulatedGHPDF
 │   ├── los_projection.py   # project_to_los: r-t moments -> LOS moments (geometry)
 │   └── cosmology.py        # Cosmology(FlatLambdaCDM) helper
 ├── numerics/           # no cosmology knowledge; operates on callables & arrays

@@ -50,15 +50,15 @@ centre evaluation — both since fixed.)
 
 ![Empirical-PDF test](img/empirical_pdf_test.png)
 
-## NIG fixes most of it
+## The normal-inverse-Gaussian fixes most of it
 
-Replacing the skew-$t$ with the **NIG** (generalized-hyperbolic) PDF — same four
+Replacing the skew-$t$ with the **normal-inverse-Gaussian** (generalized-hyperbolic) PDF — same four
 moments, a Gaussian-mixture shape — cuts the $\xi_2$-dip residual from ~34% to
 **~3%**, while keeping the monopole at a few per mille. The improvement is
 robust across tracer bias (four mass cuts) and to modified gravity ($f(R)$):
-NIG improves the $\xi_2$ $\chi^2/\mathrm{ndof}$ over the skew-$t$ by ~17–29×
+the normal-inverse-Gaussian improves the $\xi_2$ $\chi^2/\mathrm{ndof}$ over the skew-$t$ by ~17–29×
 for well-populated samples. On AbacusSummit — a different simulation code,
-cosmology and redshift, with per-mille errors — NIG lands within a few times
+cosmology and redshift, with per-mille errors — the normal-inverse-Gaussian lands within a few times
 the measurement error at $s>5\,\mathrm{Mpc}/h$. The genuine four-moment
 breakdown is confined to the deepest Fingers-of-God ($s\lesssim2\,
 \mathrm{Mpc}/h$, worse on Abacus whose FoG is stronger and more leptokurtic),
@@ -86,16 +86,16 @@ self-consistently for every $\lambda$, so the ranking stands.)
 *Constant $\lambda$*, recalibrated from scratch on the estimator-consistent
 comparison, fails the harder **cross-simulation transfer test**
 (`scripts/calibrate_gh_lambda_const.py`): calibrated on DEGRACE by PDF shape
-($\lambda^\ast\simeq+0.15$, a mere 1–2% KL gain over NIG) or by $\xi_2$
+($\lambda^\ast\simeq+0.15$, a mere 1–2% KL gain over the normal-inverse-Gaussian) or by $\xi_2$
 ($\lambda^\ast\simeq+0.3$, in-sample $\chi^2$ 42→17), and transferred
-unchanged to AbacusSummit, it makes Abacus **worse than NIG**:
+unchanged to AbacusSummit, it makes Abacus **worse than the normal-inverse-Gaussian**:
 $\chi^2(s>5)$ 4.8→27–38 and the FoG median 4%→28–29%. The preferred class
 index encodes simulation-specific small-scale velocity structure, not
 transferable physics.
 
 Meanwhile the **extended empirical-PDF test** (cylinder to
-$r_\perp<15$, $r_\parallel<40\,\mathrm{Mpc}/h$, $9\times10^7$ pairs) shows NIG
-has *no measurable closure error left* at the FoG → quasi-linear transition:
+$r_\perp<15$, $r_\parallel<40\,\mathrm{Mpc}/h$, $9\times10^7$ pairs) shows the
+normal-inverse-Gaussian has *no measurable closure error left* at the FoG → quasi-linear transition:
 its $\xi_2$ residuals at $s=6$–$10\,\mathrm{Mpc}/h$ (−2.6/+0.2/+0.3%) sit at
 or below the empirical PDF's own cell-smoothing floor (−4.5/−1.6/−0.8%). The
 only regime with genuine shape headroom is the deep FoG
@@ -105,11 +105,11 @@ moments (a measured/emulated PDF or a mixture family), not a tuned $\lambda$.
 ## Bottom line
 
 !!! success "Recommended velocity-PDF ladder"
-    **NIG** (analytic, zero-tuning) → a measured/emulated
+    **The normal-inverse-Gaussian** (analytic, zero-tuning) → a measured/emulated
     $\mathcal{P}(v_\parallel|r_\perp,r_\parallel)$ (or a $>$4-moment mixture)
     for the deep FoG only. A tuned $\lambda$ — constant or scale-dependent —
-    wins in-sample and fails to transfer across simulations; NIG already
-    saturates the measurable accuracy at $s\gtrsim2.5\,\mathrm{Mpc}/h$.
+    wins in-sample and fails to transfer across simulations; the
+    normal-inverse-Gaussian already saturates the measurable accuracy at $s\gtrsim2.5\,\mathrm{Mpc}/h$.
 
 !!! warning "And always compare estimator-consistently"
     `multipoles_binned(s_edges)` against binned measurements; pair-weighted

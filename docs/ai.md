@@ -73,9 +73,9 @@ and multipoles $\xi_0,\xi_2,\xi_4$. Entry point: `from liulu import StreamingMod
   $s\approx45$). Feed streaming-model inputs through
   `numerics.extrapolation.extend_table` (`"power"` for $\xi$, `"rise"` for the
   still-rising velocity variances, `"edge"` for mean infall + shape moments).
-- **Four-moment PDFs expose `fallback_fraction`** (skew-t/GH/NIG): the fraction
+- **Four-moment PDFs expose `fallback_fraction`** (skew-t, GH, normal-inverse-Gaussian): the fraction
   of density evaluations that silently fell back to a simpler shape (Gaussian;
-  NIG for `TabulatedGHPDF`) because the four-moment match was infeasible.
+  normal-inverse-Gaussian for `TabulatedGHPDF`) because the four-moment match was infeasible.
   Check it after a run — a non-negligible value means part of the model is not
   the nominal distribution. A **non-positive projected variance now raises**
   (it used to return $P=0$, silently deleting pairs), and `mu` outside
@@ -84,19 +84,19 @@ and multipoles $\xi_0,\xi_2,\xi_4$. Entry point: `from liulu import StreamingMod
   variance would collapse the PDF to a delta and silently drop pairs.
 - **Skew-t** caches its $(\gamma_1,\gamma_2)\to(\alpha,\nu)$ table at
   `liulu/data/skewt_param_table.npz`; bump `_SKEWT_TABLE_VERSION` on format
-  change. **NIG needs no table** (closed-form inversion).
+  change. **The normal-inverse-Gaussian needs no table** (closed-form inversion).
 - When measuring moments with the external `PairVel.jl`, set
   `JULIA_NUM_THREADS=1` — multithreaded PyJulia segfaults via a PyCall finalizer
   race.
 
 ## Velocity PDF — settled recommendation
 
-Use **`NIGPDF`** (analytic, zero-tuning, best four-moment shape). Do **not**
+Use **`NormInvGaussPDF`** (analytic, zero-tuning, best four-moment shape). Do **not**
 tune the GH class index: a constant $\lambda$ calibrated on one simulation
 (by PDF shape *or* by $\xi_2$) **fails to transfer** to another (DEGRACE-tuned
-$\lambda\simeq+0.2$–$0.3$ makes AbacusSummit worse than NIG), and a
-scale-dependent $\lambda(r)$ additionally overfits within a simulation. NIG
-already saturates the measurable accuracy at $s\gtrsim2.5$ Mpc/$h$ (empirical-PDF
+$\lambda\simeq+0.2$–$0.3$ makes AbacusSummit worse than the normal-inverse-Gaussian), and a
+scale-dependent $\lambda(r)$ additionally overfits within a simulation. The
+normal-inverse-Gaussian already saturates the measurable accuracy at $s\gtrsim2.5$ Mpc/$h$ (empirical-PDF
 identity test); the only genuine headroom is the deep FoG, which needs a
 measured/emulated PDF or $>$4 moments. Evidence: [Validation](validation.md).
 

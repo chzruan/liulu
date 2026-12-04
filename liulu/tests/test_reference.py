@@ -18,7 +18,7 @@ _REF_PATH = os.path.join(os.path.dirname(__file__), "data",
                          "reference_multipoles.npz")
 
 
-@pytest.mark.parametrize("name", ["gauss", "skewt", "nig"])
+@pytest.mark.parametrize("name", ["gauss", "skewt", "norminvgauss"])
 def test_multipoles_match_stored_reference(name):
     ref = np.load(_REF_PATH)
     s, models = reference_setup()

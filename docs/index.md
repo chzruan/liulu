@@ -32,11 +32,11 @@ the generalized-hyperbolic family, so you can trade accuracy against cost:
 |-----|--------------|----------|
 | [`GaussianPDF`](api/physics.md#gaussian) | mean, variance | quick baselines |
 | [`SkewTPDF`](api/physics.md#skew-t) | + skewness, kurtosis | skewed/leptokurtic tails |
-| [`NIGPDF`](api/physics.md#nig) | same 4 moments, analytic | **recommended default** — best shape at fixed moments |
+| [`NormInvGaussPDF`](api/physics.md#normal-inverse-gaussian) | same 4 moments, analytic | **recommended default** — best shape at fixed moments |
 | [`GeneralizedHyperbolicPDF`](api/physics.md#generalized-hyperbolic) / [`TabulatedGHPDF`](api/physics.md#tabulated-gh) | + free class index $\lambda$ | research / last-percent tuning |
 
 The validation against $N$-body halo catalogues (see [Validation](validation.md))
-shows NIG cuts the quadrupole-dip residual ~10× over the skew-$t$ at fixed
+shows the normal-inverse-Gaussian cuts the quadrupole-dip residual ~10× over the skew-$t$ at fixed
 moments, and is the recommended production choice.
 
 ## 30-second example
@@ -46,13 +46,13 @@ import numpy as np
 from liulu import StreamingModel
 from liulu.physics.real_space import TabulatedXi
 from liulu.physics.pairwise_velocity import TabulatedMoments
-from liulu.physics.velocity_pdf import NIGPDF
+from liulu.physics.velocity_pdf import NormInvGaussPDF
 
 xi_real = TabulatedXi(r_table=r, xi_table=xi)                  # measured xi(r)
 moments = TabulatedMoments(r_table=r, v_r=v_r,                 # pairwise v moments
                            sigma_r=sigma_r, sigma_t=sigma_t,
                            gamma_r=gamma_r, kappa_r=kappa_r, kappa_t=kappa_t)
-model = StreamingModel(xi_real, NIGPDF(moments), aH=aH)
+model = StreamingModel(xi_real, NormInvGaussPDF(moments), aH=aH)
 
 s = np.geomspace(1, 50, 19)
 xi0, _, xi2, _, xi4 = model.multipoles(s, ell_max=4)

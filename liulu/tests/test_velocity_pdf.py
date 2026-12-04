@@ -10,7 +10,7 @@ import pytest
 
 from liulu.physics.base import PairwiseVelocityMoments
 from liulu.physics.velocity_pdf import (
-    GaussianPDF, SkewTPDF, NIGPDF, GeneralizedHyperbolicPDF,
+    GaussianPDF, SkewTPDF, NormInvGaussPDF, GeneralizedHyperbolicPDF,
     TabulatedGHPDF, scale_dependent_lambda)
 
 
@@ -188,7 +188,7 @@ def _pdf_moments(pdf, v_grid):
     return norm, mean, sd, g1, g2
 
 
-class TestNIGPDF:
+class TestNormInvGaussPDF:
     """Normal-inverse-Gaussian (generalised hyperbolic, lambda=-1/2) PDF.
     Should reproduce the same four LOS moments as the skew-t but with a
     Gaussian-mixture shape. Evaluated at mu_r=1 (r_perp=0) for clean targets."""
@@ -198,20 +198,21 @@ class TestNIGPDF:
         mom = ConstantMoments(v_r=-50.0, sigma_r=300.0, sigma_t=200.0,
                               gamma_r=gamma_r, kappa_r=kappa_r, kappa_t=0.5)
         v = np.linspace(-7000.0, 7000.0, 400001)
-        norm, mean, sd, g1, g2 = _pdf_moments(NIGPDF(mom), v)
+        norm, mean, sd, g1, g2 = _pdf_moments(NormInvGaussPDF(mom), v)
         assert norm == pytest.approx(1.0, abs=2e-3)
         assert mean == pytest.approx(-50.0, abs=1.0)
         assert sd == pytest.approx(300.0, rel=3e-3)
         assert g1 == pytest.approx(gamma_r, abs=0.03)
         assert g2 == pytest.approx(kappa_r, abs=0.08)
 
-    def test_gaussian_fallback_outside_nig_domain(self):
-        """When excess kurtosis < 5/3 skewness^2 the NIG is infeasible -> the
-        PDF must fall back to a (symmetric) Gaussian, not blow up."""
+    def test_gaussian_fallback_outside_norminvgauss_domain(self):
+        """When excess kurtosis < 5/3 skewness^2 the normal-inverse-Gaussian is
+        infeasible -> the PDF must fall back to a (symmetric) Gaussian, not
+        blow up."""
         mom = ConstantMoments(v_r=0.0, sigma_r=300.0, sigma_t=200.0,
                               gamma_r=1.0, kappa_r=1.0, kappa_t=0.0)  # 1.0 < 5/3*1.0
         v = np.linspace(-6000.0, 6000.0, 200001)
-        norm, mean, sd, g1, g2 = _pdf_moments(NIGPDF(mom), v)
+        norm, mean, sd, g1, g2 = _pdf_moments(NormInvGaussPDF(mom), v)
         assert norm == pytest.approx(1.0, abs=2e-3)
         assert sd == pytest.approx(300.0, rel=3e-3)
         assert abs(g1) < 0.02     # fell back to Gaussian: no skew
@@ -221,7 +222,7 @@ class TestNIGPDF:
         """Works on the (n_s, n_mu, n_y)-shaped arrays the streaming model
         passes, returning finite, non-negative densities."""
         mom = ConstantMoments(gamma_r=-0.5, kappa_r=1.5)
-        pdf = NIGPDF(mom)
+        pdf = NormInvGaussPDF(mom)
         v = np.linspace(-1000, 1000, 7)[None, None, :]
         rp = np.full((2, 3, 1), 5.0)
         rpar = np.full((2, 3, 1), 8.0)
@@ -229,14 +230,25 @@ class TestNIGPDF:
         assert out.shape == (2, 3, 7)
         assert np.all(np.isfinite(out)) and np.all(out >= 0)
 
+    def test_former_names_still_work(self):
+        """Existing scripts import the former names NIGPDF and
+        _nig_params_from_moments; they must stay plain (silent) aliases."""
+        import liulu
+        from liulu.physics import velocity_pdf as vp
+        assert vp.NIGPDF is vp.NormInvGaussPDF
+        assert liulu.NIGPDF is liulu.NormInvGaussPDF
+        assert "NIGPDF" in liulu.__all__
+        assert (vp._nig_params_from_moments
+                is vp._norminvgauss_params_from_moments)
+
 
 class TestGeneralizedHyperbolicPDF:
 
-    def test_lambda_minus_half_equals_nig(self):
+    def test_lambda_minus_half_equals_norminvgauss(self):
         mom = ConstantMoments(gamma_r=-0.6, kappa_r=1.5)
         v = np.linspace(-4000, 4000, 4001)
         a = GeneralizedHyperbolicPDF(mom, lam=-0.5)(v, np.array([0.0]), np.array([30.0]))
-        b = NIGPDF(mom)(v, np.array([0.0]), np.array([30.0]))
+        b = NormInvGaussPDF(mom)(v, np.array([0.0]), np.array([30.0]))
         np.testing.assert_allclose(a, b, rtol=1e-10, atol=1e-30)
 
     def test_general_lambda_recovers_moments(self):
@@ -256,15 +268,15 @@ class TestGeneralizedHyperbolicPDF:
         assert g1 == pytest.approx(-0.5, abs=0.05)
         assert g2 == pytest.approx(1.6, abs=0.12)
 
-    def test_callable_lambda_constant_minus_half_matches_nig(self):
+    def test_callable_lambda_constant_minus_half_matches_norminvgauss(self):
         """A callable lam returning -1/2 (vectorised Newton path) reproduces the
-        analytic NIG."""
+        analytic normal-inverse-Gaussian."""
         mom = ConstantMoments(gamma_r=-0.6, kappa_r=1.5)
         v = np.linspace(-4000.0, 4000.0, 4001)
         gh = GeneralizedHyperbolicPDF(
             mom, lam=lambda rp, rpar: np.full_like(np.atleast_1d(np.asarray(rp, float)), -0.5))
         a = gh(v, np.array([0.0]), np.array([30.0]))
-        b = NIGPDF(mom)(v, np.array([0.0]), np.array([30.0]))
+        b = NormInvGaussPDF(mom)(v, np.array([0.0]), np.array([30.0]))
         np.testing.assert_allclose(a, b, rtol=2e-2, atol=1e-6)
 
     def test_scale_dependent_lambda_3d(self):
@@ -307,8 +319,9 @@ class TestTabulatedGHPDF:
         assert out.shape == (2, 3, 7)
         assert np.all(np.isfinite(out)) and np.all(out >= 0)
 
-    def test_falls_back_to_nig_outside_grid(self):
-        """Queries beyond the tabulation grid must stay finite (NIG fallback)."""
+    def test_falls_back_to_norminvgauss_outside_grid(self):
+        """Queries beyond the tabulation grid must stay finite
+        (normal-inverse-Gaussian fallback)."""
         mom = ConstantMoments(gamma_r=-0.6, kappa_r=1.5)
         tg = TabulatedGHPDF(mom, lam=0.5, rp_max=10.0, rpar_max=20.0, n_rp=14, n_rpar=18)
         v = np.linspace(-3000.0, 3000.0, 5001)

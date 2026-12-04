@@ -249,7 +249,8 @@ class TestTopLevelExports:
     def test_public_api_importable(self):
         import liulu
         for name in ("StreamingModel", "Cosmology", "TabulatedXi",
-                     "TabulatedMoments", "GaussianPDF", "SkewTPDF", "NIGPDF",
+                     "TabulatedMoments", "GaussianPDF", "SkewTPDF",
+                     "NormInvGaussPDF", "NIGPDF",
                      "GeneralizedHyperbolicPDF", "TabulatedGHPDF",
                      "extend_table"):
             assert hasattr(liulu, name), name
